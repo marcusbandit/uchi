@@ -36,7 +36,7 @@ class CatalogTest {
         assertEquals("anibeam", stem("AniBeam-2.4.0.apk"))
         assertEquals("anibeam", stem("Anibeam-2.7.0-nightly.20261228.454.apk"))
         assertEquals("skema", stem("skema-3d192ec-0.8.0.apk"))
-        assertEquals("sketchbook", stem("sketchbook-0.6.0-arm64.apk"))
+        assertEquals("notebook", stem("notebook-0.6.0-arm64.apk"))
         assertEquals("diablo-next", stem("diablo-next-0.87.0.apk"))
         assertEquals("app-release", stem("app-release.apk"))
         assertEquals("stamp", stem("stamp.apk"))
@@ -94,5 +94,11 @@ class CatalogTest {
         val phone = listOf(installed(1), installed(1, pkg = "sibling"), installed(1, key = "z", pkg = "stranger"))
         val out = entries(listOf(shelf(build(1)), tv), phone, emptyMap(), fold)
         assertEquals(mapOf("app" to Standing.Current, "sibling" to Standing.Unreleased), out.associate { it.pkg to it.standing })
+    }
+
+    @Test fun `Uchi is in its own list, released or not`() {
+        val uchi = installed(1, key = "z", pkg = "uchi")
+        assertEquals(Standing.Unreleased, entries(emptyList(), listOf(uchi, installed(1)), emptyMap(), fold, "uchi").single().standing)
+        assertEquals(Standing.Update, entries(listOf(shelf(build(2, key = "z"), pkg = "uchi")), listOf(uchi), emptyMap(), fold, "uchi").single().standing)
     }
 }

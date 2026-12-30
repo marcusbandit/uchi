@@ -4,22 +4,21 @@
 
     <!-- Home. The title says how things stand. -->
     <plurals name="updates">
-        <item quantity="one">%d update</item>
-        <item quantity="other">%d updates</item>
+        <item quantity="one">%d update waiting</item>
+        <item quantity="other">%d updates waiting</item>
     </plurals>
-    <string name="title_current">Up to date</string>
-    <string name="title_looking">Checking</string>
+    <string name="title_current">All fresh here</string>
+    <string name="title_looking">Checking in</string>
     <string name="checked">Checked %s</string>
     <string name="trouble_offline">No connection</string>
     <string name="trouble_limit">GitHub rate limit until %s</string>
     <string name="trouble_token">GitHub rejected your token</string>
-    <string name="section_updates">Updates</string>
-    <string name="section_installed">Installed</string>
-    <string name="section_absent">Not installed</string>
-    <string name="section_unreleased">No releases</string>
-    <string name="update_all">Update all (%s)</string>
+    <string name="section_others">Off the chart</string>
+    <string name="section_absent">Not here yet</string>
+    <string name="table_more">Show full kana table</string>
+    <string name="table_free">%s, no app yet</string>
+    <string name="update_all">Update all, %s</string>
     <string name="connect_row">Connect GitHub</string>
-    <string name="connect_row_note">For apps in private repositories</string>
 
     <!-- Actions. -->
     <string name="update">Update</string>
@@ -62,15 +61,18 @@
     <string name="daily">Daily check</string>
     <string name="intro_again">Introduction</string>
     <string name="version">Version</string>
+    <string name="up_to_date">Up to date</string>
+    <string name="trouble_self">Couldn\'t check for updates</string>
 
     <!-- Notifications. -->
     <string name="channel_updates">Updates</string>
     <string name="channel_installs">Installs</string>
     <string name="notify_confirm">Confirm %s install</string>
+    <string name="notify_self">Uchi updated to %s</string>
 
     <!-- Introduction. -->
-    <string name="intro_welcome">Your own apps, up to date</string>
-    <string name="intro_github">Add your private apps</string>
+    <string name="intro_welcome">Home for what you make</string>
+    <string name="intro_github">Bring private apps from GitHub</string>
     <string name="intro_github_1">Under Repository access, choose All repositories</string>
     <string name="intro_github_2">Tap Generate token and copy it</string>
     <string name="intro_github_3">Come back and paste it</string>
@@ -80,9 +82,9 @@
     <string name="intro_github_done">Signed in as %s</string>
     <string name="intro_github_empty">No token on clipboard</string>
     <string name="intro_github_bad">GitHub rejected this token</string>
-    <string name="intro_install">Let Uchi install updates</string>
+    <string name="intro_install">Let Uchi do the installing</string>
     <string name="intro_install_note">Turn on Allow from this source. Android only asks the first time for each app.</string>
-    <string name="intro_notify">Hear about new versions</string>
+    <string name="intro_notify">A daily ping for updates</string>
     <string name="intro_notify_note">Checks once a day. Only notifies you when something is new.</string>
     <string name="allow">Allow</string>
     <string name="allowed">Allowed</string>

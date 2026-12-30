@@ -22,6 +22,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.marcusrosado.uchi.data.Step
+import com.marcusrosado.uchi.data.Standing
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -116,8 +121,10 @@ private fun Rooms(app: UchiApp) {
                 ) { now ->
                     if (now != null) pages.SaveableStateProvider(now) {
                         if (now == Settings) {
+                            val look by app.hub.selfLook.collectAsStateWithLifecycle()
                             SettingsPage(
-                                home.login, signedIn, daily,
+                                home.self, home.self?.let { steps[it.pkg] }, look, acts, onLook = { app.hub.refreshSelf() },
+                                login = home.login, signedIn = signedIn, daily = daily,
                                 onConnect = { introduced = GitHubPage },
                                 onSignOut = { app.hub.signOut() },
                                 onDaily = {
@@ -141,6 +148,26 @@ private fun Rooms(app: UchiApp) {
             }
         },
     )
+
+    // An update that landed splashes in its app's colours, from wherever it was on screen.
+    val splashes = remember { Splashes() }
+    val touch = LocalHapticFeedback.current
+    val before = remember { mutableStateOf<Map<String, Step>>(emptyMap()) }
+    val landed = before.value.filter { (pkg, step) -> steps[pkg] == null && step is Step.Installing }.keys
+        .mapNotNull { pkg -> home.entries.firstOrNull { it.pkg == pkg && it.standing == Standing.Current } }
+    val colours = home.entries.filter { it.pkg in steps }.associate { it.pkg to tintOf(it) }
+    val kept = remember { mutableMapOf<String, Tint>() }.apply { putAll(colours) }
+    LaunchedEffect(steps, home.entries) {
+        landed.forEach { entry ->
+            Landings.places[entry.pkg]?.let { splashes.at(it, kept[entry.pkg] ?: Tint.named(entry.pkg)) }
+            touch.performHapticFeedback(HapticFeedbackType.Confirm)
+        }
+        // Until the list has caught up with an install, it still counts as on its way.
+        before.value = steps + before.value.filter { (pkg, step) ->
+            step is Step.Installing && steps[pkg] == null && home.entries.any { it.pkg == pkg && it.standing == Standing.Update }
+        }
+    }
+    SplashLayer(splashes)
 
     introduced?.let { start ->
         val opening = remember { first && !app.introduced }

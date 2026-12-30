@@ -18,6 +18,7 @@ android {
         versionName = "0.1.0"
         // Whose public releases are looked at until a token says who is signed in.
         buildConfigField("String", "OWNER", "\"marcusbandit\"")
+        buildConfigField("String", "REPO", "\"marcusbandit/uchi\"")
     }
 
     buildTypes {

@@ -21,6 +21,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.marcusrosado.uchi.BuildConfig
 import com.marcusrosado.uchi.MainActivity
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.UchiApp
@@ -84,7 +85,20 @@ class Alerts(private val context: Context) {
         )
     }
 
-    fun seen() = manager.cancel(1)
+    fun updated() = manager.notify(
+        3,
+        NotificationCompat.Builder(context, UPDATES)
+            .setSmallIcon(R.drawable.ic_mark)
+            .setContentTitle(context.getString(R.string.notify_self, BuildConfig.VERSION_NAME))
+            .setContentIntent(opens())
+            .setAutoCancel(true)
+            .build(),
+    )
+
+    fun seen() {
+        manager.cancel(1)
+        manager.cancel(3)
+    }
 
     fun progress(steps: Collection<Step>): Notification {
         val busy = steps.filter { it.busy }

@@ -48,6 +48,10 @@ def sweep(outer, inner, hairs):
     return unary_union(out).buffer(-0.2)
 
 
+# The way the brush goes through each stroke, filled in by draw().
+LINES = []
+
+
 def draw():
     # A thin gap, as wide as the one in Itadaki's kana, keeps the strokes apart.
     tick = Polygon([*curve((574, 146), (575, 208), (572, 260), (566, 315)), *curve((454, 315), (458, 260), (459, 208), (458, 146))])
@@ -62,7 +66,11 @@ def draw():
     turn = unary_union([bar, sweep(outer, inner, hairs)])
     shapes = [tick, drop, turn]
     x0, y0, x1, y1 = unary_union(shapes).bounds
-    return [affine_transform(s, [1, 0, 0, 1, 512 - (x0 + x1) / 2, 512 - (y0 + y1) / 2]) for s in shapes]
+    dx, dy = 512 - (x0 + x1) / 2, 512 - (y0 + y1) / 2
+    middle = (outer + inner) / 2
+    lines = [[(516, 120), (510, 340)], [(234, 300), (205, 640)], [(280, 382), (790, 382), *middle[24::12], *middle[-1:]]]
+    LINES[:] = [[(x + dx, y + dy) for x, y in line] for line in lines]
+    return [affine_transform(s, [1, 0, 0, 1, dx, dy]) for s in shapes]
 
 
 def path(shape, k=1.0, x=0.0, y=0.0, digits=1):
@@ -90,12 +98,24 @@ def vector(strokes, dp, view, radius, ink):
     )
 
 
+def kotlin(strokes):
+    """The strokes and the way the brush goes, for the app to paint them one after another."""
+    line = lambda points: "M" + "L".join(f"{x:.0f} {y:.0f}" for x, y in points)
+    rows = "".join(f'    "{path(s)}" to\n        "{line(way)}",\n' for s, way in zip(strokes, LINES))
+    return (
+        "// Made by assets/make.py\npackage com.marcusrosado.uchi.ui\n\n"
+        "/** The kana in its three strokes on a 1024 square, each with the way the brush goes. */\n"
+        f"internal val KanaStrokes = listOf(\n{rows})\n"
+    )
+
+
 if __name__ == "__main__":
     res = ROOT / "app/src/main/res"
     strokes = draw()
     (ROOT / "assets/logo.svg").write_text(svg(strokes))
     (res / "drawable/ic_front.xml").write_text(vector(strokes, 108, 108, 29.5, INK))
     (res / "drawable/ic_mark.xml").write_text(vector(strokes, 24, 108, 53, "#FFFFFF"))
+    (ROOT / "app/src/main/java/com/marcusrosado/uchi/ui/Strokes.kt").write_text(kotlin(strokes))
     (res / "values/colors.xml").write_text(
         f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="icon_back">{BACK}</color>\n</resources>\n'
     )

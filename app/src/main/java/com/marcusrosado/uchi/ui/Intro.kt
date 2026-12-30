@@ -59,6 +59,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
@@ -154,6 +169,9 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
         notified = app.alerts.on
     }
 
+    val sky = rememberSky()
+    val page0 = MaterialTheme.colorScheme.page
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(skyBrush(sky, page0, 0.85f)) })
     IntroLayout(
         seam = seam,
         show = {
@@ -162,8 +180,8 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
                     when {
                         // Nothing found: still looking, or no way to look.
                         home.entries.isEmpty() -> if (home.trouble == null && home.at == 0L) LoadingIndicator(Modifier.size(96.dp)) else Roof()
-                        p == Welcome -> Family(home.entries.filter { it.installed != null }.ifEmpty { home.entries })
-                        p == GitHubPage -> Family(home.entries, dim = { !signedIn && it.shelf == null })
+                        p == Welcome -> Welcome(home.entries.filter { it.installed != null }.ifEmpty { home.entries })
+                        p == GitHubPage -> Family(home.entries, dim = { !signedIn && it.shelf == null && it.pkg != context.packageName })
                         p == InstallPage -> Offer(home)
                         else -> Ping(home)
                     }
@@ -183,7 +201,7 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
                                     else -> R.string.intro_notify
                                 },
                             ),
-                            style = MaterialTheme.typography.headlineLargeEmphasized,
+                            style = LoudType.copy(fontSize = 38.sp, lineHeight = 42.sp),
                         )
                         when (p) {
                             GitHubPage -> TokenWords(home, signedIn, checking, wrong) { context.browse(TokenForm) }
@@ -273,9 +291,21 @@ private fun TokenWords(home: Home, signedIn: Boolean, checking: Boolean, wrong: 
     }
 }
 
+/** The kana being written, once. */
 @Composable
-private fun Roof() = Box(Modifier.size(160.dp).background(MaterialTheme.colorScheme.primary, MaterialShapes.Cookie9Sided.toShape()), Alignment.Center) {
-    Sym(R.drawable.ic_mark, Modifier.size(96.dp), tint = MaterialTheme.colorScheme.onPrimary)
+private fun Roof(modifier: Modifier = Modifier) {
+    val hand = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(350)
+        hand.paintKana()
+    }
+    KanaBrush({ hand.value }, LocalContentColor.current, modifier.size(240.dp))
+}
+
+@Composable
+private fun Welcome(entries: List<Entry>) = Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(28.dp)) {
+    Roof(Modifier.weight(1f, fill = false).aspectRatio(1f))
+    Family(entries.take(10))
 }
 
 /** The icons of his apps, as many as there are. */
@@ -290,14 +320,19 @@ private fun Family(entries: List<Entry>, dim: (Entry) -> Boolean = { false }) {
 @Composable
 private fun Offer(home: Home) {
     val entry = home.updates.firstOrNull() ?: home.entries.firstOrNull { it.standing == Standing.Absent } ?: home.entries.firstOrNull() ?: return
-    Surface(Modifier.widthIn(max = 440.dp).fillMaxWidth(), RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surface) {
-        Row(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            AppIcon(entry, 56.dp)
+    // Painted over and over, as an update is.
+    val paint by rememberInfiniteTransition(label = "paint").animateFloat(0f, 1.25f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "paint")
+    CompositionLocalProvider(LocalContentColor provides Ink) {
+        Row(
+            Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).flood(tintOf(entry), paint.coerceAtMost(1f), full = paint >= 1f).padding(18.dp),
+            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        ) {
+            AppIcon(entry, 64.dp)
             Column(Modifier.weight(1f)) {
-                Text(entry.name, style = MaterialTheme.typography.titleMedium)
-                Text(note(entry, null), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(entry.name, style = MaterialTheme.typography.headlineSmallEmphasized)
+                Text(note(entry, null), style = MaterialTheme.typography.titleSmall)
             }
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+            Surface(shape = CircleShape, color = Ink, contentColor = Color.White) {
                 Text(
                     stringResource(if (entry.installed == null) R.string.install else R.string.update), Modifier.padding(16.dp, 10.dp),
                     style = MaterialTheme.typography.labelLarge,
@@ -313,8 +348,8 @@ private fun Ping(home: Home) {
     val some = home.updates.ifEmpty { home.entries.filter { it.installed != null }.take(2) }
     Surface(Modifier.widthIn(max = 440.dp).fillMaxWidth(), RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surface) {
         Row(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), Alignment.Center) {
-                Sym(R.drawable.ic_mark, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            Box(Modifier.size(40.dp).clip(CircleShape).background(SkyBlue), Alignment.Center) {
+                KanaBrush({ 3f }, Ink, Modifier.size(26.dp))
             }
             Column {
                 Text(pluralStringResource(R.plurals.updates, some.size, some.size), style = MaterialTheme.typography.titleMedium)

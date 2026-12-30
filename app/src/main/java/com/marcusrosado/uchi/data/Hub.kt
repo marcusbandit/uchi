@@ -32,8 +32,13 @@ data class Home(
     /** False until the phone and the last catalog have been read. */
     val ready: Boolean = false,
 ) {
-    val updates get() = entries.filter { it.standing == Standing.Update }
+    /** Uchi's own comes first, since it may be what the others need. */
+    val updates get() = entries.filter { it.standing == Standing.Update }.sortedByDescending { it.pkg == BuildConfig.APPLICATION_ID }
+    val self get() = entries.firstOrNull { it.pkg == BuildConfig.APPLICATION_ID }
 }
+
+/** How the last look at Uchi's own releases went. */
+enum class SelfLook { Never, Looking, Done, Failed }
 
 /** Knows what GitHub has and what the phone has, and keeps the two next to each other. */
 class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope) {
@@ -50,12 +55,14 @@ class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope)
     private val status = MutableStateFlow(false to null as Throwable?)
     private val _signedIn = MutableStateFlow(false)
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
+    private val _selfLook = MutableStateFlow(SelfLook.Never)
+    val selfLook: StateFlow<SelfLook> = _selfLook.asStateFlow()
 
     @Volatile private var token: String? = null
 
     val home: StateFlow<Home> = combine(catalog, installed, channels, status) { c, i, ch, (looking, trouble) ->
         if (c == null || i == null) return@combine Home(looking = looking)
-        Home(entries(c.shelves, i, ch, phone.device), c.at, c.login, looking, trouble, ready = true)
+        Home(entries(c.shelves, i, ch, phone.device, BuildConfig.APPLICATION_ID), c.at, c.login, looking, trouble, ready = true)
     }.stateIn(scope, SharingStarted.Eagerly, Home())
 
     private val start: Job = scope.launch(Dispatchers.IO) {
@@ -97,6 +104,36 @@ class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope)
 
     fun refresh() = scope.launch { look() }
 
+    fun refreshSelf() = scope.launch {
+        start.join()
+        turn.withLock { lookAtSelf() }
+    }
+
+    /**
+     * Uchi's own update depends on nothing else: it is asked for first, and a token GitHub no longer
+     * takes is left out. So a version that has trouble with the rest can still be replaced.
+     */
+    private suspend fun lookAtSelf() {
+        _selfLook.value = SelfLook.Looking
+        var worked = false
+        try {
+            val old = catalog.value ?: Catalog()
+            val new = try {
+                lookAt(github(), BuildConfig.REPO, old, phone.device)
+            } catch (_: BadToken) {
+                lookAt(GitHub(null, BuildConfig.OWNER), BuildConfig.REPO, old, phone.device)
+            }
+            installed.value = phone.installed()
+            catalog.value = new
+            write(new)
+            worked = true
+        } catch (_: IOException) {
+        } catch (_: SerializationException) {
+        } finally {
+            _selfLook.value = if (worked) SelfLook.Done else SelfLook.Failed
+        }
+    }
+
     /** Asks GitHub. What went wrong is in [home], and what was known stays. */
     suspend fun look() {
         start.join()
@@ -104,6 +141,7 @@ class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope)
             status.value = true to null
             var trouble: Throwable? = null
             try {
+                lookAtSelf()
                 val look = look(github(), catalog.value ?: Catalog(), token != null, phone.device)
                 installed.value = phone.installed()
                 catalog.value = look.catalog
@@ -146,7 +184,7 @@ class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope)
 
     /** The updates as of this moment. [home] follows a little later. */
     fun updates(): List<Entry> =
-        entries(catalog.value?.shelves.orEmpty(), installed.value.orEmpty(), channels.value, phone.device).filter { it.standing == Standing.Update }
+        entries(catalog.value?.shelves.orEmpty(), installed.value.orEmpty(), channels.value, phone.device, BuildConfig.APPLICATION_ID).filter { it.standing == Standing.Update }
 
     suspend fun reread() {
         installed.value = phone.installed()

@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.marcusrosado.uchi.UchiApp
 import java.io.IOException
 import java.security.MessageDigest
@@ -158,6 +159,8 @@ class Installs(private val context: Context, private val hub: Hub, private val s
                     val answer = CompletableDeferred<Intent>()
                     synchronized(answers) { answers[id] = answer }
                     val back = Intent(context, InstallReceiver::class.java).putExtra(PKG, entry.pkg).putExtra(NAME, entry.name)
+                    // Uchi does not live to see its own install succeed. Updated picks up from here.
+                    if (entry.pkg == context.packageName) Updated.expect(context, true)
                     // Mutable, since Android writes the outcome into it.
                     session.commit(PendingIntent.getBroadcast(context, id, back, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender)
                     finish(answer.await())
@@ -165,6 +168,7 @@ class Installs(private val context: Context, private val hub: Hub, private val s
                 }
             }
         } catch (e: Throwable) {
+            if (entry.pkg == context.packageName) Updated.expect(context, false)
             runCatching { installer.abandonSession(id) }
             throw e
         } finally {
@@ -249,6 +253,23 @@ class Installs(private val context: Context, private val hub: Hub, private val s
     private companion object {
         const val PKG = "pkg"
         const val NAME = "name"
+    }
+}
+
+/** Runs in the new version, and brings back whoever just updated Uchi from Uchi. */
+class Updated : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED || !memory(context).getBoolean(EXPECTED, false)) return
+        expect(context, false)
+        (context.applicationContext as UchiApp).alerts.updated()
+    }
+
+    companion object {
+        private const val EXPECTED = "expected"
+        private fun memory(context: Context) = context.getSharedPreferences("self", Context.MODE_PRIVATE)
+
+        // Written at once, since the process may end right after.
+        fun expect(context: Context, yes: Boolean) = memory(context).edit(commit = true) { putBoolean(EXPECTED, yes) }
     }
 }
 

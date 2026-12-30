@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +56,11 @@ fun BackButton() {
     IconButton(back, IconButtonDefaults.shapes()) { Sym(R.drawable.sym_arrow_back, description = stringResource(R.string.back)) }
 }
 
-/** The app's own icon, or its first letter while it is not on the phone. */
+private val Shapes = listOf(
+    MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Cookie6Sided, MaterialShapes.Pill, MaterialShapes.Clover8Leaf, MaterialShapes.Cookie4Sided, MaterialShapes.Gem,
+)
+
+/** The app's own icon, or its first letter in a shape of its own while it is not on the phone. */
 @Composable
 fun AppIcon(entry: Entry, size: Dp, modifier: Modifier = Modifier) {
     val app = entry.installed
@@ -66,13 +71,13 @@ fun AppIcon(entry: Entry, size: Dp, modifier: Modifier = Modifier) {
         Image(bitmap.asImageBitmap(), null, modifier.size(size))
         return
     }
-    val c = MaterialTheme.colorScheme
-    Box(modifier.size(size).background(if (app == null) c.secondaryContainer else Color.Transparent, MaterialShapes.Cookie9Sided.toShape()), Alignment.Center) {
-        if (app == null) {
+    if (app != null) Box(modifier.size(size)) else {
+        val shape = remember(entry.pkg) { Shapes[(entry.pkg.hashCode() and 0xffff) % Shapes.size] }.toShape()
+        Box(modifier.size(size).background(tintOf(entry).brush, shape), Alignment.Center) {
             val letter = with(LocalDensity.current) { (size * 0.42f).toSp() }
             Text(
-                entry.name.take(1).uppercase(), color = c.onSecondaryContainer,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = letter, lineHeight = letter, fontWeight = FontWeight.Bold),
+                entry.name.take(1).uppercase(), color = Ink,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = letter, lineHeight = letter, fontWeight = FontWeight.Black),
             )
         }
     }

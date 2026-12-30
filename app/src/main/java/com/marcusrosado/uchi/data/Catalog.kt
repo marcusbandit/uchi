@@ -27,6 +27,7 @@ data class Shelf(
     val private: Boolean,
     val builds: List<Build>,
     val notes: List<Note>,
+    val kana: String? = null,
 )
 
 /** What is remembered of a repository, so one without apps is only asked again after a push. */
@@ -43,6 +44,10 @@ data class Catalog(
     val shelves: List<Shelf>
         get() = memos.values.flatMap { it.shelves }.groupBy { it.pkg }
             .map { (_, same) -> same.maxBy { s -> s.builds.maxOf { it.facts.code } } }
+
+    /** What was read out of APKs before. A file on GitHub only changes together with its date. */
+    val known: Map<Pair<Long, String>, Facts>
+        get() = memos.values.flatMap { it.shelves }.flatMap { it.builds }.associate { (it.asset.id to it.asset.updated) to it.facts }
 }
 
 /** What this phone can run. */
@@ -57,7 +62,7 @@ data class Look(val catalog: Catalog, val trouble: Throwable? = null)
 suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device): Look = coroutineScope {
     val login = if (signedIn) github.login() else null
     val repos = github.repos().filter { !it.fork && !it.archived }
-    val known = old.memos.values.flatMap { it.shelves }.flatMap { it.builds }.associate { (it.asset.id to it.asset.updated) to it.facts }
+    val known = old.known
     val gate = Semaphore(8)
     val asked = repos.map { repo ->
         async {
@@ -83,6 +88,14 @@ suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device
     )
 }
 
+/** Looks at the single repository [name], with nothing else in the way. */
+suspend fun lookAt(github: GitHub, name: String, old: Catalog, device: Device): Catalog {
+    val repo = github.repo(name)
+    val known = old.known
+    val shelves = shelves(repo, github.releases(repo.full), device) { known[it.id to it.updated] ?: github.facts(it, repo.private) }
+    return old.copy(memos = old.memos + (repo.full to Memo(repo.pushed, shelves)))
+}
+
 /** Sorts a repository's releases into apps. Only the newest build of each kind is opened with [peek]. */
 suspend fun shelves(repo: Repo, releases: List<Release>, device: Device, peek: suspend (Asset) -> Facts): List<Shelf> {
     val out = releases.filter { !it.draft && it.published != null }.sortedByDescending { it.published }
@@ -96,7 +109,7 @@ suspend fun shelves(repo: Repo, releases: List<Release>, device: Device, peek: s
         val newest = listOfNotNull(all.firstOrNull { !it.first.prerelease }, all.firstOrNull { it.first.prerelease })
         val builds = newest.map { (r, a) -> Build(r.tag, r.prerelease, r.time, a, peek(a)) }
         val notes = all.map { (r, _) -> Note(r.tag, r.prerelease, r.time, r.notes.orEmpty(), r.page) }
-        builds.groupBy { it.facts.pkg }.map { (pkg, own) -> Shelf(pkg, repo.full, nameFor(repo, own), repo.private, own, notes) }
+        builds.groupBy { it.facts.pkg }.map { (pkg, own) -> Shelf(pkg, repo.full, nameFor(repo, own), repo.private, own, notes, repo.kana) }
     }
     // A file that was renamed between releases is still the same app.
     return shelves.groupBy { it.pkg }.map { (_, same) ->

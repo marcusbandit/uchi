@@ -7,9 +7,12 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Build as Os
 import android.util.LruCache
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.applyCanvas
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -68,5 +71,29 @@ class Phone(private val context: Context) {
         runCatching { pm.getApplicationIcon(app.pkg).toBitmap(288, 288) }.getOrNull()?.also { icons.put(app.pkg + app.updated, it) }
     }
 
+    private val tiles = LruCache<String, Bitmap>(12)
+
+    fun cachedTile(app: Installed): Bitmap? = tiles[app.pkg + app.updated]
+
+    /** The icon without a launcher's mask. The outer sixth on each side is spare, so it is left out. */
+    suspend fun tile(app: Installed): Bitmap? = cachedTile(app) ?: withContext(Dispatchers.IO) {
+        runCatching {
+            when (val icon = pm.getApplicationIcon(app.pkg)) {
+                is AdaptiveIconDrawable -> createBitmap(TILE, TILE).applyCanvas {
+                    val spare = (TILE * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
+                    listOfNotNull(icon.background, icon.foreground).forEach {
+                        it.setBounds(-spare, -spare, TILE + spare, TILE + spare)
+                        it.draw(this)
+                    }
+                }
+                else -> icon.toBitmap(TILE, TILE)
+            }
+        }.getOrNull()?.also { tiles.put(app.pkg + app.updated, it) }
+    }
+
     fun launch(pkg: String) = pm.getLaunchIntentForPackage(pkg)
+
+    private companion object {
+        const val TILE = 324
+    }
 }

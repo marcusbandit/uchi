@@ -36,6 +36,8 @@ data class Entry(
     val offer: Build? = null,
     /** Follows early builds. Null where there are none. */
     val early: Boolean? = null,
+    /** Its place in the kana table, in Latin letters. The others have none. */
+    val kana: String? = null,
 ) {
     /** The releases that are newer than what is installed, or all of them. */
     val news: List<Note>
@@ -53,9 +55,9 @@ private val EarlyName = Regex("nightly|alpha|beta|canary|dev|-pr|-rc", RegexOpti
 
 /**
  * Puts what GitHub has next to what the phone has. Apps signed with the same key as a released one
- * are his too, so they are listed even without a release.
+ * are his too, so they are listed even without a release. [self] is Uchi, which is always listed.
  */
-fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, Boolean>, device: Device): List<Entry> {
+fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, Boolean>, device: Device, self: String? = null): List<Entry> {
     val here = phone.associateBy { it.pkg }
     val listed = shelves.mapNotNull { shelf ->
         val installed = here[shelf.pkg]
@@ -74,11 +76,12 @@ fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, 
             shelf = shelf,
             offer = offer,
             early = early.takeIf { hasEarly && hasStable },
+            kana = shelf.kana,
         )
     }
     val keys = shelves.flatMap { s -> s.builds.flatMap { it.facts.signers } + here[s.pkg]?.signers.orEmpty() }.toSet()
-    val family = phone.filter { app -> shelves.none { it.pkg == app.pkg } && app.signers.any(keys::contains) }
-        .map { Entry(it.pkg, it.name, Standing.Unreleased, it) }
+    val family = phone.filter { app -> shelves.none { it.pkg == app.pkg } && (app.pkg == self || app.signers.any(keys::contains)) }
+        .map { Entry(it.pkg, it.name, Standing.Unreleased, it, kana = "u".takeIf { _ -> it.pkg == self }) }
     return (listed + family).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 }
 
