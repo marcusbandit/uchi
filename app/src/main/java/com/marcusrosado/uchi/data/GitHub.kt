@@ -25,7 +25,11 @@ data class Repo(
     val fork: Boolean = false,
     val archived: Boolean = false,
     @SerialName("pushed_at") val pushed: String? = null,
-)
+    val topics: List<String> = emptyList(),
+) {
+    /** Its place in the kana table, which a topic such as `kana-ka` gives it. */
+    val kana get() = topics.firstNotNullOfOrNull { t -> t.removePrefix("kana-").takeIf { it != t } }
+}
 
 @Serializable
 data class Asset(
@@ -73,9 +77,18 @@ class GitHub(private val token: String?, private val owner: String) {
         }
     }
 
-    /** Newest first. */
-    suspend fun releases(repo: String): List<Release> =
-        ask("repos/$repo/releases?per_page=40") { json.decodeFromString<List<Release>>(it) }
+    suspend fun repo(name: String): Repo = ask("repos/$name") { json.decodeFromString<Repo>(it) }
+
+    /** Newest first. Drafts come before everything else for whoever may see them, so it goes on until there are enough others. */
+    suspend fun releases(repo: String): List<Release> {
+        val out = mutableListOf<Release>()
+        var page = 1
+        while (true) {
+            val some = ask("repos/$repo/releases?per_page=40&page=${page++}") { json.decodeFromString<List<Release>>(it) }
+            out += some.filter { !it.draft }
+            if (out.size >= 40 || some.size < 40) return out
+        }
+    }
 
     /** Opens the file, or [range] of it. A private file is only handed out by the API. */
     suspend fun open(asset: Asset, private: Boolean, range: LongRange? = null): Response {

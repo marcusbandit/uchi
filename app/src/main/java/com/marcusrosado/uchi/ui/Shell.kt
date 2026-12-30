@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -28,9 +29,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -153,12 +154,14 @@ fun Shell(
     val two = plan.two
     val visible = two || open || shown.value > 0.001f
     val bar = WindowInsets.navigationBars.getBottom(density)
+    val status = WindowInsets.statusBars.getTop(density)
+    fun statusOver(pane: IntRect) = with(density) { (status - pane.top).coerceAtLeast(0).toDp() }
     fun barOver(pane: IntRect) = with(density) { (bar - (window.height - pane.bottom)).coerceAtLeast(0).toDp() }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.page)) {
         Box(
             Modifier.at(listAt).standsAt(plan.list, window, density)
                 .graphicsLayer { alpha = if (!two && shown.value == 1f && drift == 0f) 0f else 1f },
-        ) { CompositionLocalProvider(LocalNavBar provides barOver(plan.list), content = list) }
+        ) { CompositionLocalProvider(LocalNavBar provides barOver(plan.list), LocalStatusBar provides statusOver(plan.list), content = list) }
         if (!two && visible) {
             Box(
                 Modifier.fillMaxSize()
@@ -179,7 +182,7 @@ fun Shell(
                     }
                     growFrom(origin, shown.value, drift)
                 },
-        ) { if (visible) CompositionLocalProvider(LocalNavBar provides barOver(plan.detail), content = detail) }
+        ) { if (visible) CompositionLocalProvider(LocalNavBar provides barOver(plan.detail), LocalStatusBar provides statusOver(plan.detail), content = detail) }
     }
 }
 

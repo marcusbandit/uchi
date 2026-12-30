@@ -41,9 +41,26 @@
             android:name=".data.InstallService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Downloads for another installer than Android's own. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/files" />
+        </provider>
         <receiver
             android:name=".data.InstallReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".data.Updated"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

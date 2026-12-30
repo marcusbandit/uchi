@@ -2,6 +2,7 @@ package com.marcusrosado.uchi.data
 
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,11 +28,18 @@ data class Shelf(
     val private: Boolean,
     val builds: List<Build>,
     val notes: List<Note>,
+    val kana: String? = null,
 )
 
-/** What is remembered of a repository, so one without apps is only asked again after a push. */
+/** What is remembered of a repository, last asked [at] some moment. That is 0 when a file in it could not be read. */
 @Serializable
-data class Memo(val pushed: String?, val shelves: List<Shelf>)
+data class Memo(val pushed: String?, val shelves: List<Shelf>, val at: Long = 0) {
+    /**
+     * One without apps is only asked again after a push. An APK can come long after the push it was
+     * built from, without changing that date, so for a day nothing is certain.
+     */
+    fun holds(repo: Repo) = shelves.isEmpty() && pushed == repo.pushed && at - (pushed?.let { Instant.parse(it).toEpochMilli() } ?: 0) > 86_400_000
+}
 
 @Serializable
 data class Catalog(
@@ -43,6 +51,10 @@ data class Catalog(
     val shelves: List<Shelf>
         get() = memos.values.flatMap { it.shelves }.groupBy { it.pkg }
             .map { (_, same) -> same.maxBy { s -> s.builds.maxOf { it.facts.code } } }
+
+    /** What was read out of APKs before. A file on GitHub only changes together with its date. */
+    val known: Map<Pair<Long, String>, Facts>
+        get() = memos.values.flatMap { it.shelves }.flatMap { it.builds }.associate { (it.asset.id to it.asset.updated) to it.facts }
 }
 
 /** What this phone can run. */
@@ -56,21 +68,26 @@ data class Look(val catalog: Catalog, val trouble: Throwable? = null)
 /** Goes through every repository and finds the ones that release APKs. */
 suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device): Look = coroutineScope {
     val login = if (signedIn) github.login() else null
+    // Signed out, GitHub may stop answering halfway. What is known to have an app comes first, then the kana, then what is new.
     val repos = github.repos().filter { !it.fork && !it.archived }
-    val known = old.memos.values.flatMap { it.shelves }.flatMap { it.builds }.associate { (it.asset.id to it.asset.updated) to it.facts }
+        .sortedWith(compareByDescending<Repo> { old.memos[it.full]?.shelves?.isNotEmpty() == true }.thenByDescending { it.kana != null }.thenByDescending { it.pushed.orEmpty() })
+    val limit = AtomicReference<RateLimited>()
+    val known = old.known
     val gate = Semaphore(8)
     val asked = repos.map { repo ->
         async {
             val memo = old.memos[repo.full]
-            if (memo != null && memo.shelves.isEmpty() && memo.pushed == repo.pushed) return@async Triple(repo, memo, null)
+            if (memo?.holds(repo) == true) return@async Triple(repo, memo, null)
             try {
-                val shelves = gate.withPermit {
-                    shelves(repo, github.releases(repo.full), device) { known[it.id to it.updated] ?: github.facts(it, repo.private) }
+                val now = gate.withPermit {
+                    limit.get()?.let { throw it }
+                    ask(github, repo, known, device)
                 }
-                Triple(repo, Memo(repo.pushed, shelves), null)
+                Triple(repo, now, null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
+                if (e is RateLimited) limit.set(e)
                 Triple(repo, memo, e)
             }
         }
@@ -83,7 +100,26 @@ suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device
     )
 }
 
-/** Sorts a repository's releases into apps. Only the newest build of each kind is opened with [peek]. */
+/** Looks at the single repository [name], with nothing else in the way. */
+suspend fun lookAt(github: GitHub, name: String, old: Catalog, device: Device): Catalog {
+    val repo = github.repo(name)
+    return old.copy(memos = old.memos + (repo.full to ask(github, repo, old.known, device)))
+}
+
+private suspend fun ask(github: GitHub, repo: Repo, known: Map<Pair<Long, String>, Facts>, device: Device): Memo {
+    var at = System.currentTimeMillis()
+    val shelves = shelves(repo, github.releases(repo.full), device) {
+        try {
+            known[it.id to it.updated] ?: github.facts(it, repo.private)
+        } catch (e: BrokenApk) {
+            at = 0
+            throw e
+        }
+    }
+    return Memo(repo.pushed, shelves, at)
+}
+
+/** Sorts a repository's releases into apps. Only the newest readable build of each kind is opened with [peek]. */
 suspend fun shelves(repo: Repo, releases: List<Release>, device: Device, peek: suspend (Asset) -> Facts): List<Shelf> {
     val out = releases.filter { !it.draft && it.published != null }.sortedByDescending { it.published }
     val byStem = LinkedHashMap<String, MutableList<Pair<Release, Asset>>>()
@@ -93,10 +129,17 @@ suspend fun shelves(repo: Repo, releases: List<Release>, device: Device, peek: s
         }
     }
     val shelves = byStem.values.flatMap { all ->
-        val newest = listOfNotNull(all.firstOrNull { !it.first.prerelease }, all.firstOrNull { it.first.prerelease })
-        val builds = newest.map { (r, a) -> Build(r.tag, r.prerelease, r.time, a, peek(a)) }
+        val builds = listOf(false, true).mapNotNull { early ->
+            all.filter { it.first.prerelease == early }.take(3).firstNotNullOfOrNull { (r, a) ->
+                try {
+                    Build(r.tag, r.prerelease, r.time, a, peek(a))
+                } catch (_: BrokenApk) {
+                    null
+                }
+            }
+        }
         val notes = all.map { (r, _) -> Note(r.tag, r.prerelease, r.time, r.notes.orEmpty(), r.page) }
-        builds.groupBy { it.facts.pkg }.map { (pkg, own) -> Shelf(pkg, repo.full, nameFor(repo, own), repo.private, own, notes) }
+        builds.groupBy { it.facts.pkg }.map { (pkg, own) -> Shelf(pkg, repo.full, nameFor(repo, own), repo.private, own, notes, repo.kana) }
     }
     // A file that was renamed between releases is still the same app.
     return shelves.groupBy { it.pkg }.map { (_, same) ->
