@@ -51,6 +51,8 @@ data class Entry(
 
 private fun tagSays(tag: String, version: String) = tag == version || tag.endsWith("v$version") || tag.endsWith("-$version")
 
+private val Shelf.last get() = builds.maxOfOrNull { it.at } ?: 0
+
 private val EarlyName = Regex("nightly|alpha|beta|canary|dev|-pr|-rc", RegexOption.IGNORE_CASE)
 
 /**
@@ -63,6 +65,8 @@ fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, 
         val installed = here[shelf.pkg]
         val runs = shelf.builds.filter { device.runs(it.facts) }
         if (runs.isEmpty() && installed == null) return@mapNotNull null
+        // An app that got a new package name leaves its last release behind under the old one.
+        if (installed == null && shelves.any { it.repo == shelf.repo && it.name == shelf.name && it.last > shelf.last }) return@mapNotNull null
         val hasEarly = runs.any { it.early }
         val hasStable = runs.any { !it.early }
         val early = channels[shelf.pkg] ?: (installed != null && follows(installed, runs))

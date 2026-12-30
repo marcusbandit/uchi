@@ -1,10 +1,13 @@
 package com.marcusrosado.uchi.ui
 
 import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,9 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
@@ -47,12 +56,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.data.Entry
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -120,7 +129,6 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, looking: Boolean, pl
                     rotationZ = hop.value * if (place % 2 == 0) -4f else 4f
                 }
                 .clip(RoundedCornerShape(22.dp))
-                .background(if (entry == null) c.surface.copy(alpha = 0.45f) else Color.Transparent)
                 .then(
                     if (!live) Modifier
                     else Modifier.clickable(remember { MutableInteractionSource() }, androidx.compose.material3.ripple(), onClickLabel = null) {
@@ -141,11 +149,8 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, looking: Boolean, pl
                 entry?.installed != null -> Tile(entry)
                 else -> {
                     if (entry != null) Box(Modifier.fillMaxSize().background(tintOf(entry).brush))
-                    Text(
-                        kana.first, Modifier.clearAndSetSemantics { },
-                        color = if (entry != null) Ink else c.onSurface.copy(alpha = 0.38f),
-                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
-                    )
+                    // An empty place is drawn in outline. An app fills it with ink.
+                    Glyph(kana.first, if (entry != null) Ink else c.onSurface.copy(alpha = 0.6f), entry != null, Modifier.fillMaxSize())
                 }
             }
             if (selected) Box(Modifier.fillMaxSize().border(3.dp, c.onSurface, RoundedCornerShape(22.dp)))
@@ -156,6 +161,31 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, looking: Boolean, pl
             style = if (entry != null) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
             textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Clip,
         )
+    }
+}
+
+private val Glyphs = ConcurrentHashMap<String, Path>()
+
+/** The letter as one shape. The font builds it from parts, whose edges would cross in an outline. */
+private fun glyph(kana: String) = Glyphs.getOrPut(kana) {
+    val parts = android.graphics.Path()
+    Paint().apply {
+        typeface = Typeface.create(Typeface.DEFAULT, 900, false)
+        textSize = 100f
+    }.getTextPath(kana, 0, kana.length, 0f, 0f, parts)
+    android.graphics.Path().apply { op(parts, parts, android.graphics.Path.Op.UNION) }.asComposePath()
+}
+
+@Composable
+private fun Glyph(kana: String, color: Color, full: Boolean, modifier: Modifier) {
+    val path = remember(kana) { glyph(kana) }
+    Canvas(modifier) {
+        val s = size.minDimension * 0.74f / 100f
+        val middle = path.getBounds().center
+        withTransform({
+            translate(size.width / 2 - middle.x * s, size.height / 2 - middle.y * s)
+            scale(s, s, Offset.Zero)
+        }) { drawPath(path, color, style = if (full) Fill else Stroke(1.5.dp.toPx() / s, join = StrokeJoin.Round)) }
     }
 }
 

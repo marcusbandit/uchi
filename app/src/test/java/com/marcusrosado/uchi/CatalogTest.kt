@@ -96,6 +96,14 @@ class CatalogTest {
         assertEquals(mapOf("app" to Standing.Current, "sibling" to Standing.Unreleased), out.associate { it.pkg to it.standing })
     }
 
+    @Test fun `an app under a new package name replaces the old one`() {
+        val old = shelf(build(3).copy(at = 1), pkg = "old")
+        val new = shelf(build(1).copy(at = 2), pkg = "new")
+        fun listed(vararg have: Installed) = entries(listOf(old, new), have.toList(), emptyMap(), fold).map { it.pkg }
+        assertEquals(listOf("new"), listed())
+        assertEquals(setOf("old", "new"), listed(installed(3, pkg = "old")).toSet())
+    }
+
     @Test fun `Uchi is in its own list, released or not`() {
         val uchi = installed(1, key = "z", pkg = "uchi")
         assertEquals(Standing.Unreleased, entries(emptyList(), listOf(uchi, installed(1)), emptyMap(), fold, "uchi").single().standing)
