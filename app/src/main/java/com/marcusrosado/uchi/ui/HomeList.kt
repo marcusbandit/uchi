@@ -1,6 +1,12 @@
 package com.marcusrosado.uchi.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
@@ -53,6 +60,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -72,6 +80,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.data.BadToken
 import com.marcusrosado.uchi.data.Entry
@@ -81,6 +91,7 @@ import com.marcusrosado.uchi.data.Standing
 import com.marcusrosado.uchi.data.Step
 import com.marcusrosado.uchi.data.Why
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What a row or a page can do. */
 class Acts(
@@ -96,6 +107,8 @@ fun HomeList(
     acts: Acts,
     signedIn: Boolean,
     selected: String?,
+    /** Nothing lies over the list. */
+    front: Boolean,
     onPick: (Entry, Rect?) -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
@@ -120,6 +133,18 @@ fun HomeList(
             if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0) scroll.requestScrollToItem(0)
         }
     }
+    // The whole kana table is only for a look. Back, the button or leaving Uchi closes it.
+    var tall by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun close() {
+        scope.launch {
+            // From further down in the table, its top comes back first.
+            scroll.layoutInfo.visibleItemsInfo.firstOrNull()?.let { if (it.key == "table") scroll.animateScrollToItem(it.index) }
+            tall = false
+        }
+    }
+    BackHandler(tall && front) { close() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tall = false }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxSize().background(page).drawBehind { drawRect(skyBrush(sky, page, 620.dp.toPx() / size.height)) }) {
         PullToRefreshBox(
@@ -155,7 +180,7 @@ fun HomeList(
                 items(updates, { "update " + it.pkg }, { GridItemSpan(maxLineSpan) }, { "update" }) { entry ->
                     UpdateCard(entry, steps[entry.pkg], acts, onPick, Modifier.animateItem().padding(bottom = 10.dp))
                 }
-                if (home.ready) wide("table") { KanaTable(table, steps, home.looking, selected, onPick, Modifier.animateItem().padding(top = 6.dp)) }
+                if (home.ready) wide("table") { KanaTable(table, steps, home.looking, selected, tall, { tall = true }, onPick, Modifier.animateItem().padding(top = 6.dp)) }
                 if (installed.isNotEmpty()) wide("others") { Heading(R.string.section_others, Modifier.animateItem()) }
                 items(installed, { it.pkg }, contentType = { "tile" }) { OtherTile(it, steps[it.pkg], it.pkg == selected, onPick, Modifier.animateItem()) }
                 if (absent.isNotEmpty()) wide("absent") { Heading(R.string.section_absent, Modifier.animateItem()) }
@@ -171,6 +196,10 @@ fun HomeList(
                     }
                 }
             }
+        }
+        val inTable by remember { derivedStateOf { scroll.layoutInfo.visibleItemsInfo.any { it.key == "table" } } }
+        AnimatedVisibility(tall && inTable, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + LocalNavBar.current), scaleIn() + fadeIn(), scaleOut() + fadeOut()) {
+            FilledIconButton({ close() }, Modifier.size(56.dp)) { Sym(R.drawable.sym_keyboard_arrow_up, description = stringResource(R.string.table_less)) }
         }
         // What scrolls by must not run into the clock.
         val under by remember { derivedStateOf { scroll.canScrollBackward } }
@@ -211,7 +240,9 @@ private fun Head(home: Home, onRefresh: () -> Unit, onSettings: () -> Unit) {
         Text(
             when {
                 n > 0 -> pluralStringResource(R.plurals.updates, n, n)
-                home.at == 0L -> stringResource(if (home.trouble == null) R.string.title_looking else R.string.app_name)
+                // After a look that fell short, nobody knows.
+                home.trouble != null -> stringResource(R.string.app_name)
+                home.at == 0L -> stringResource(R.string.title_looking)
                 else -> stringResource(R.string.title_current)
             },
             Modifier.semantics { heading() },

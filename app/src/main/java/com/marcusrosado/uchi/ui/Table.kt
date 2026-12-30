@@ -3,10 +3,14 @@ package com.marcusrosado.uchi.ui
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Typeface
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,17 +27,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +57,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,37 +80,44 @@ private val Places = Table.flatten().mapNotNull { it?.second }.toSet()
 fun placed(entries: List<Entry>): Map<String, Entry> =
     entries.filter { it.kana != null && it.kana in Places }.groupBy { it.kana!! }.mapValues { (_, same) -> same.firstOrNull { it.installed != null } ?: same.first() }
 
-/** The apps named after the kana, each in its place, and room for the ones to come. */
+/** The apps named after the kana, each in its place. Closed, it is only the rows that have one. */
 @Composable
-fun KanaTable(here: Map<String, Entry>, steps: Map<String, Step>, looking: Boolean, selected: String?, onPick: (Entry, Rect?) -> Unit, modifier: Modifier = Modifier) {
-    // One row more than there are apps for, until all of it is asked for.
-    val reached = Table.indexOfLast { row -> row.any { it != null && it.second in here } }.coerceAtLeast(0)
-    var all by rememberSaveable { mutableStateOf(false) }
-    val rows = if (all) Table.size else (reached + 2).coerceAtMost(Table.size)
-    Column(modifier.widthIn(max = 480.dp).fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(top = 12.dp), Arrangement.spacedBy(10.dp)) {
-        Table.take(rows).forEachIndexed { y, row ->
-            val fading = !all && y == rows - 1 && rows < Table.size
-            val more = stringResource(R.string.table_more)
-            Row(
-                if (!fading) Modifier.fillMaxWidth()
-                else Modifier.fillMaxWidth().graphicsLayer { alpha = 0.5f }.clip(RoundedCornerShape(22.dp)).clickable { all = true }.clearAndSetSemantics {
-                    contentDescription = more
-                    onClick { all = true; true }
-                },
-                Arrangement.spacedBy(8.dp),
+fun KanaTable(
+    here: Map<String, Entry>,
+    steps: Map<String, Step>,
+    looking: Boolean,
+    selected: String?,
+    tall: Boolean,
+    onTall: () -> Unit,
+    onPick: (Entry, Rect?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val used = Table.indices.filter { y -> Table[y].any { it != null && it.second in here } }.ifEmpty { listOf(0) }
+    val motion = MaterialTheme.motionScheme
+    Column(modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Table.forEachIndexed { y, row ->
+            AnimatedVisibility(
+                tall || y in used,
+                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
             ) {
-                row.forEachIndexed { x, kana ->
-                    Box(Modifier.weight(1f)) {
-                        if (kana != null) Cell(kana, here[kana.second], here[kana.second]?.let { steps[it.pkg] }, looking, x + y * 5, !fading, here[kana.second]?.pkg?.let { it == selected } == true, onPick)
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
+                    row.forEachIndexed { x, kana ->
+                        Box(Modifier.weight(1f)) {
+                            if (kana != null) Cell(kana, here[kana.second], here[kana.second]?.let { steps[it.pkg] }, looking, x + y * 5, here[kana.second]?.pkg?.let { it == selected } == true, onPick)
+                        }
                     }
                 }
             }
+        }
+        AnimatedVisibility(!tall && used.size < Table.size) {
+            IconButton(onTall) { Sym(R.drawable.sym_keyboard_arrow_down, description = stringResource(R.string.table_more)) }
         }
     }
 }
 
 @Composable
-private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking: Boolean, place: Int, live: Boolean, selected: Boolean, onPick: (Entry, Rect?) -> Unit) {
+private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking: Boolean, place: Int, selected: Boolean, onPick: (Entry, Rect?) -> Unit) {
     val c = MaterialTheme.colorScheme
     val hop = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -137,20 +145,17 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
                         rotationZ = hop.value * if (place % 2 == 0) -4f else 4f
                     }
                     .clip(RoundedCornerShape(22.dp))
-                    .then(
-                        if (!live) Modifier
-                        else Modifier.clickable(remember { MutableInteractionSource() }, androidx.compose.material3.ripple(), onClickLabel = null) {
-                            if (entry != null) {
-                                onPick(entry, spot.rect)
-                            } else {
-                                touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                scope.launch {
-                                    hop.animateTo(1f, spring(stiffness = Spring.StiffnessMedium))
-                                    hop.animateTo(0f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessMediumLow))
-                                }
+                    .clickable(remember { MutableInteractionSource() }, androidx.compose.material3.ripple(), onClickLabel = null) {
+                        if (entry != null) {
+                            onPick(entry, spot.rect)
+                        } else {
+                            touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            scope.launch {
+                                hop.animateTo(1f, spring(stiffness = Spring.StiffnessMedium))
+                                hop.animateTo(0f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessMediumLow))
                             }
-                        }.semantics { contentDescription = entry?.name ?: free },
-                    ),
+                        }
+                    }.semantics { contentDescription = entry?.name ?: free },
                 Alignment.Center,
             ) {
                 when {

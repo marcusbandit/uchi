@@ -2,6 +2,7 @@ package com.marcusrosado.uchi.data
 
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -61,7 +62,10 @@ data class Look(val catalog: Catalog, val trouble: Throwable? = null)
 /** Goes through every repository and finds the ones that release APKs. */
 suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device): Look = coroutineScope {
     val login = if (signedIn) github.login() else null
+    // Signed out, GitHub may stop answering halfway. What is known to have an app comes first, then the kana, then what is new.
     val repos = github.repos().filter { !it.fork && !it.archived }
+        .sortedWith(compareByDescending<Repo> { old.memos[it.full]?.shelves?.isNotEmpty() == true }.thenByDescending { it.kana != null }.thenByDescending { it.pushed.orEmpty() })
+    val limit = AtomicReference<RateLimited>()
     val known = old.known
     val gate = Semaphore(8)
     val asked = repos.map { repo ->
@@ -70,12 +74,14 @@ suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device
             if (memo != null && memo.shelves.isEmpty() && memo.pushed == repo.pushed) return@async Triple(repo, memo, null)
             try {
                 val shelves = gate.withPermit {
+                    limit.get()?.let { throw it }
                     shelves(repo, github.releases(repo.full), device) { known[it.id to it.updated] ?: github.facts(it, repo.private) }
                 }
                 Triple(repo, Memo(repo.pushed, shelves), null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
+                if (e is RateLimited) limit.set(e)
                 Triple(repo, memo, e)
             }
         }

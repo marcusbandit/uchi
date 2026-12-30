@@ -50,8 +50,14 @@ class MainActivity : ComponentActivity() {
         }
         // Android only lets the app on screen ask, so a question from the background waits here.
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) { app.installs.questions.collect { open(it) } }
+            repeatOnLifecycle(Lifecycle.State.RESUMED) { app.installs.questions.collect { if (open(it)) app.installs.shown() } }
         }
+    }
+
+    override fun onResume() {
+        // Before super, which starts asking the next question.
+        (application as UchiApp).installs.returned()
+        super.onResume()
     }
 }
 

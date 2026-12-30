@@ -103,6 +103,7 @@ private fun Rooms(app: UchiApp) {
             HomeList(
                 home, steps, acts, signedIn,
                 selected = if (plan.two) key else null,
+                front = plan.two || !open,
                 onPick = { entry, from -> picked = entry.pkg; origin = from; open = true },
                 onRefresh = { app.hub.refresh() },
                 onSettings = { picked = Settings; origin = null; open = true },
@@ -153,7 +154,7 @@ private fun Rooms(app: UchiApp) {
     val splashes = remember { Splashes() }
     val touch = LocalHapticFeedback.current
     val before = remember { mutableStateOf<Map<String, Step>>(emptyMap()) }
-    val landed = before.value.filter { (pkg, step) -> steps[pkg] == null && step is Step.Installing }.keys
+    val landed = before.value.filter { (pkg, step) -> steps[pkg] == null && step.lands }.keys
         .mapNotNull { pkg -> home.entries.firstOrNull { it.pkg == pkg && it.standing == Standing.Current } }
     val colours = home.entries.filter { it.pkg in steps }.associate { it.pkg to tintOf(it) }
     val kept = remember { mutableMapOf<String, Tint>() }.apply { putAll(colours) }
@@ -164,7 +165,7 @@ private fun Rooms(app: UchiApp) {
         }
         // Until the list has caught up with an install, it still counts as on its way.
         before.value = steps + before.value.filter { (pkg, step) ->
-            step is Step.Installing && steps[pkg] == null && home.entries.any { it.pkg == pkg && (it.standing == Standing.Update || it.standing == Standing.Absent) }
+            step.lands && steps[pkg] == null && home.entries.any { it.pkg == pkg && (it.standing == Standing.Update || it.standing == Standing.Absent) }
         }
     }
     SplashLayer(splashes)
@@ -176,3 +177,6 @@ private fun Rooms(app: UchiApp) {
         }
     }
 }
+
+/** The last steps before an app is in. Another installer than Android's goes there right from the question. */
+private val Step.lands get() = this is Step.Installing || this is Step.Confirm

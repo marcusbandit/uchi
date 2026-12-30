@@ -4,15 +4,22 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.SessionParams
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import com.marcusrosado.uchi.UchiApp
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -29,6 +36,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
@@ -38,6 +47,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Why { Offline, Space, OtherKey, Damaged, Refused, Other }
 
@@ -57,8 +67,9 @@ sealed interface Step {
 }
 
 /**
- * Downloads APKs straight into Android's installer. Three download at a time and one installs.
- * Android asks before the first update of an app by Uchi and lets later ones through by itself.
+ * Downloads three APKs at a time and installs one. They go straight into Android's installer, which
+ * asks before the first update of an app by Uchi and lets later ones through by itself. When another
+ * app was made the default for installing, that one gets the finished file instead.
  */
 class Installs(private val context: Context, private val hub: Hub, private val scope: CoroutineScope) {
     private val installer = context.packageManager.packageInstaller
@@ -67,6 +78,11 @@ class Installs(private val context: Context, private val hub: Hub, private val s
     private val asks = Channel<Intent>(Channel.UNLIMITED)
     private val downloads = Semaphore(3)
     private val installs = Mutex()
+    private val files = File(context.cacheDir, "apk")
+
+    /** Another installer is over Uchi, and how often one was left again. */
+    private val showing = MutableStateFlow(false)
+    private val returns = MutableStateFlow(0)
 
     private val _steps = MutableStateFlow<Map<String, Step>>(emptyMap())
     val steps: StateFlow<Map<String, Step>> = _steps.asStateFlow()
@@ -76,7 +92,11 @@ class Installs(private val context: Context, private val hub: Hub, private val s
 
     init {
         // Whatever an earlier run left half done.
-        scope.launch(Dispatchers.IO) { installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } } }
+        scope.launch(Dispatchers.IO) {
+            installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+            // A young file may still be read by the installer that got it.
+            files.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
+        }
         installer.registerSessionCallback(
             object : PackageInstaller.SessionCallback() {
                 override fun onCreated(id: Int) = Unit
@@ -94,7 +114,30 @@ class Installs(private val context: Context, private val hub: Hub, private val s
         )
     }
 
-    val allowed get() = context.packageManager.canRequestPackageInstalls()
+    val allowed get() = context.packageManager.canRequestPackageInstalls() || others()
+
+    /** Whether APKs open in an installer the user chose, and not in the one Android came with. */
+    private fun others(): Boolean {
+        val pm = context.packageManager
+        val file = Uri.parse("content://${context.packageName}.files/app.apk")
+        val chosen = pm.resolveActivity(Intent(Intent.ACTION_VIEW).setDataAndType(file, APK), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo ?: return false
+        // Android's own chooser and installer are system apps, and a file manager does not install.
+        if (chosen.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) return false
+        @Suppress("DEPRECATION")
+        return pm.queryIntentActivities(Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(file, APK), PackageManager.MATCH_DEFAULT_ONLY)
+            .any { it.activityInfo.packageName == chosen.packageName }
+    }
+
+    /** The activity put a question on screen. */
+    fun shown() {
+        showing.value = true
+    }
+
+    /** The activity is on top again. */
+    fun returned() {
+        if (showing.value) returns.update { it + 1 }
+        showing.value = false
+    }
 
     fun start(entries: List<Entry>) = scope.launch(Dispatchers.Main) {
         val new = entries.filter { it.offer != null && _steps.value[it.pkg]?.busy != true }
@@ -116,7 +159,7 @@ class Installs(private val context: Context, private val hub: Hub, private val s
     private fun run(entry: Entry) {
         val job = scope.launch(Dispatchers.IO, CoroutineStart.LAZY) {
             try {
-                install(entry)
+                if (others()) handOver(entry) else install(entry)
                 set(entry.pkg, null)
             } catch (e: CancellationException) {
                 set(entry.pkg, null)
@@ -145,6 +188,49 @@ class Installs(private val context: Context, private val hub: Hub, private val s
     /** Ends an install without it being the network. A null [why] is a no from the user. */
     private class Stopped(val why: Why?, val detail: String? = null) : Exception()
 
+    /** Gives the file to the user's own installer. That one reports nothing back, so what is on the phone has to tell. */
+    private suspend fun handOver(entry: Entry) {
+        val build = entry.offer!!
+        val self = entry.pkg == context.packageName
+        val file = downloads.withPermit { fetch(entry, build) }
+        if (self) afterTheOthers()
+        fun Home.landed() = entries.any { it.pkg == entry.pkg && (it.installed?.code ?: 0) >= build.facts.code }
+        val ask = Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, context.packageName + ".files", file), APK)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            // The next one waits until this one is in, or its installer was left.
+            installs.withLock {
+                // The one before may be in while its installer is still open.
+                showing.first { !it }
+                val before = returns.value
+                if (self) Updated.expect(context, true)
+                set(entry.pkg, Step.Confirm(entry.name, ask))
+                asks.trySend(ask)
+                combine(hub.home, returns) { home, back -> home.landed() || back > before }.first { it }
+            }
+            // Many go on in the background. Without news after a while it was a no, and the file stays for another try.
+            withTimeoutOrNull(45.seconds) { hub.home.first { it.landed() } } ?: throw Stopped(null)
+        } catch (e: Exception) {
+            if (self) Updated.expect(context, false)
+            throw e
+        }
+        file.delete()
+    }
+
+    private suspend fun fetch(entry: Entry, build: Build): File {
+        files.mkdirs()
+        val file = File(files, "${entry.pkg}-${build.facts.code}.apk")
+        val said = build.asset.digest?.removePrefix("sha256:")
+        if (said != null && file.length() == build.asset.size && file.sum() == said) return file
+        val part = File(files, file.name + ".part")
+        FileOutputStream(part).use {
+            download(entry, build, it)
+            it.fd.sync()
+        }
+        if (!part.renameTo(file)) throw Stopped(Why.Other)
+        return file
+    }
+
     private suspend fun install(entry: Entry) {
         val build = entry.offer!!
         val params = SessionParams(SessionParams.MODE_FULL_INSTALL).apply {
@@ -158,7 +244,7 @@ class Installs(private val context: Context, private val hub: Hub, private val s
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
-                downloads.withPermit { download(entry, build, session) }
+                downloads.withPermit { session.openWrite("base.apk", 0, build.asset.size).use { download(entry, build, it); session.fsync(it) } }
                 if (entry.pkg == context.packageName) afterTheOthers()
                 installs.withLock {
                     set(entry.pkg, Step.Installing(entry.name))
@@ -182,54 +268,59 @@ class Installs(private val context: Context, private val hub: Hub, private val s
         }
     }
 
-    private suspend fun download(entry: Entry, build: Build, session: PackageInstaller.Session) {
+    private suspend fun download(entry: Entry, build: Build, out: OutputStream) {
         val size = build.asset.size
         val sum = MessageDigest.getInstance("SHA-256")
         val github = hub.github()
         set(entry.pkg, Step.Loading(entry.name, 0f))
-        session.openWrite("base.apk", 0, size).use { out ->
-            var done = 0L
-            var shown = 0
-            var tries = 0
-            val buffer = ByteArray(128 * 1024)
-            while (done < size) {
-                try {
-                    github.open(build.asset, entry.shelf!!.private, if (done > 0) done..<size else null).use { response ->
-                        if (done > 0 && response.code != 206) throw Stopped(Why.Damaged)
-                        val from = response.body.byteStream()
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val n = from.read(buffer)
-                            if (n < 0) break
-                            if (done + n > size) throw Stopped(Why.Damaged)
-                            try {
-                                out.write(buffer, 0, n)
-                            } catch (e: IOException) {
-                                throw Stopped(Why.Space, e.message)
-                            }
-                            sum.update(buffer, 0, n)
-                            done += n
-                            tries = 0
-                            val percent = (done * 100 / size).toInt()
-                            if (percent != shown) {
-                                shown = percent
-                                set(entry.pkg, Step.Loading(entry.name, done.toFloat() / size))
-                            }
+        var done = 0L
+        var shown = 0
+        var tries = 0
+        val buffer = ByteArray(128 * 1024)
+        while (done < size) {
+            try {
+                github.open(build.asset, entry.shelf!!.private, if (done > 0) done..<size else null).use { response ->
+                    if (done > 0 && response.code != 206) throw Stopped(Why.Damaged)
+                    val from = response.body.byteStream()
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = from.read(buffer)
+                        if (n < 0) break
+                        if (done + n > size) throw Stopped(Why.Damaged)
+                        try {
+                            out.write(buffer, 0, n)
+                        } catch (e: IOException) {
+                            throw Stopped(Why.Space, e.message)
                         }
-                        if (done < size) throw IOException("Cut off")
+                        sum.update(buffer, 0, n)
+                        done += n
+                        tries = 0
+                        val percent = (done * 100 / size).toInt()
+                        if (percent != shown) {
+                            shown = percent
+                            set(entry.pkg, Step.Loading(entry.name, done.toFloat() / size))
+                        }
                     }
-                } catch (e: IOException) {
-                    // Goes on where it stopped.
-                    if (++tries > 3) throw e
-                    delay((tries * 2).seconds)
+                    if (done < size) throw IOException("Cut off")
                 }
+            } catch (e: IOException) {
+                // Goes on where it stopped.
+                if (++tries > 3) throw e
+                delay((tries * 2).seconds)
             }
-            session.fsync(out)
         }
         val said = build.asset.digest?.removePrefix("sha256:")
-        @OptIn(ExperimentalStdlibApi::class)
-        if (said != null && said != sum.digest().toHexString()) throw Stopped(Why.Damaged)
+        if (said != null && said != sum.hex()) throw Stopped(Why.Damaged)
     }
+
+    private fun File.sum(): String {
+        val sum = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(inputStream(), sum).use { it.copyTo(OutputStream.nullOutputStream()) }
+        return sum.hex()
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    private fun MessageDigest.hex() = digest().toHexString()
 
     private fun finish(result: Intent) {
         val message = result.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
@@ -257,6 +348,7 @@ class Installs(private val context: Context, private val hub: Hub, private val s
     }
 
     private companion object {
+        const val APK = "application/vnd.android.package-archive"
         const val PKG = "pkg"
         const val NAME = "name"
     }
