@@ -101,19 +101,22 @@ fun KanaTable(
 ) {
     val hint = Table.indexOfLast { row -> row.any { it != null && it.second in here } }.coerceAtLeast(0) + 1
     val motion = MaterialTheme.motionScheme
-    Column(modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val part = animateFloatAsState(if (tall) 1f else 0f, motion.defaultSpatialSpec(), label = "hint")
-        Table.forEachIndexed { y, row ->
-            if (y == hint) return@forEachIndexed Box {
-                Cells(row, y, here, steps, looking, selected, onPick, Modifier.runsOut(part).then(if (tall) Modifier else Modifier.clearAndSetSemantics { }))
-                if (!tall) Box(Modifier.matchParentSize().clip(RoundedCornerShape(22.dp)).clickable(onClick = onTall).clearAndSetSemantics { })
-                if (!tall) IconButton(onTall, Modifier.align(Alignment.BottomCenter)) { Sym(R.drawable.sym_keyboard_arrow_down, description = stringResource(R.string.table_more)) }
+    // A list hands out its whole width. The box lets the table be narrower.
+    Box(modifier) {
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 12.dp)) {
+            val part = animateFloatAsState(if (tall) 1f else 0f, motion.defaultSpatialSpec(), label = "hint")
+            Table.forEachIndexed { y, row ->
+                if (y == hint) return@forEachIndexed Box {
+                    Cells(row, y, here, steps, looking, selected, onPick, Modifier.runsOut(part).then(if (tall) Modifier else Modifier.clearAndSetSemantics { }))
+                    if (!tall) Box(Modifier.matchParentSize().clip(RoundedCornerShape(22.dp)).clickable(onClick = onTall).clearAndSetSemantics { })
+                    if (!tall) IconButton(onTall, Modifier.align(Alignment.BottomCenter)) { Sym(R.drawable.sym_keyboard_arrow_down, description = stringResource(R.string.table_more)) }
+                }
+                AnimatedVisibility(
+                    tall || y < hint,
+                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) { Cells(row, y, here, steps, looking, selected, onPick) }
             }
-            AnimatedVisibility(
-                tall || y < hint,
-                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-            ) { Cells(row, y, here, steps, looking, selected, onPick) }
         }
     }
 }
