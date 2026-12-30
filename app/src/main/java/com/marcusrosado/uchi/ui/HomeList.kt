@@ -1,12 +1,7 @@
 package com.marcusrosado.uchi.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
@@ -198,9 +192,7 @@ fun HomeList(
             }
         }
         val inTable by remember { derivedStateOf { scroll.layoutInfo.visibleItemsInfo.any { it.key == "table" } } }
-        AnimatedVisibility(tall && inTable, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + LocalNavBar.current), scaleIn() + fadeIn(), scaleOut() + fadeOut()) {
-            FilledIconButton({ close() }, Modifier.size(56.dp)) { Sym(R.drawable.sym_keyboard_arrow_up, description = stringResource(R.string.table_less)) }
-        }
+        CloseButton(tall && inTable, stringResource(R.string.table_less)) { close() }
         // What scrolls by must not run into the clock.
         val under by remember { derivedStateOf { scroll.canScrollBackward } }
         if (under) Box(Modifier.fillMaxWidth().height(top + 16.dp).background(Brush.verticalGradient(0f to sky[0], 0.65f to sky[0].copy(alpha = 0.9f), 1f to sky[0].copy(alpha = 0f))))

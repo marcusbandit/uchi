@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -39,9 +41,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposePath
@@ -52,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -80,7 +87,7 @@ private val Places = Table.flatten().mapNotNull { it?.second }.toSet()
 fun placed(entries: List<Entry>): Map<String, Entry> =
     entries.filter { it.kana != null && it.kana in Places }.groupBy { it.kana!! }.mapValues { (_, same) -> same.firstOrNull { it.installed != null } ?: same.first() }
 
-/** The apps named after the kana, each in its place. Closed, it is only the rows that have one. */
+/** The apps named after the kana, each in its place. Closed, it ends after the last row that has one, with the next running out below. */
 @Composable
 fun KanaTable(
     here: Map<String, Entry>,
@@ -92,26 +99,58 @@ fun KanaTable(
     onPick: (Entry, Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val used = Table.indices.filter { y -> Table[y].any { it != null && it.second in here } }.ifEmpty { listOf(0) }
+    val hint = Table.indexOfLast { row -> row.any { it != null && it.second in here } }.coerceAtLeast(0) + 1
     val motion = MaterialTheme.motionScheme
     Column(modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val part = animateFloatAsState(if (tall) 1f else 0f, motion.defaultSpatialSpec(), label = "hint")
         Table.forEachIndexed { y, row ->
+            if (y == hint) return@forEachIndexed Box {
+                Cells(row, y, here, steps, looking, selected, onPick, Modifier.runsOut(part).then(if (tall) Modifier else Modifier.clearAndSetSemantics { }))
+                if (!tall) Box(Modifier.matchParentSize().clip(RoundedCornerShape(22.dp)).clickable(onClick = onTall).clearAndSetSemantics { })
+                if (!tall) IconButton(onTall, Modifier.align(Alignment.BottomCenter)) { Sym(R.drawable.sym_keyboard_arrow_down, description = stringResource(R.string.table_more)) }
+            }
             AnimatedVisibility(
-                tall || y in used,
+                tall || y < hint,
                 enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
                 exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-            ) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
-                    row.forEachIndexed { x, kana ->
-                        Box(Modifier.weight(1f)) {
-                            if (kana != null) Cell(kana, here[kana.second], here[kana.second]?.let { steps[it.pkg] }, looking, x + y * 5, here[kana.second]?.pkg?.let { it == selected } == true, onPick)
-                        }
-                    }
-                }
-            }
+            ) { Cells(row, y, here, steps, looking, selected, onPick) }
         }
-        AnimatedVisibility(!tall && used.size < Table.size) {
-            IconButton(onTall) { Sym(R.drawable.sym_keyboard_arrow_down, description = stringResource(R.string.table_more)) }
+    }
+}
+
+/** Only the top of a row, fading away, until [part] is 1. */
+private fun Modifier.runsOut(part: State<Float>) = graphicsLayer {
+    clip = part.value < 1f
+    compositingStrategy = if (part.value < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+}.drawWithContent {
+    drawContent()
+    val p = part.value.coerceIn(0f, 1f)
+    if (p < 1f) drawRect(
+        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f + 0.2f * p), Color.Black.copy(alpha = p)), 0f, 48.dp.toPx() + (size.height - 48.dp.toPx()) * p),
+        blendMode = BlendMode.DstIn,
+    )
+}.layout { measurable, constraints ->
+    val row = measurable.measure(constraints)
+    val short = 76.dp.roundToPx().coerceAtMost(row.height)
+    layout(row.width, short + ((row.height - short) * part.value.coerceAtLeast(0f)).toInt()) { row.place(0, 0) }
+}
+
+@Composable
+private fun Cells(
+    row: List<Pair<String, String>?>,
+    y: Int,
+    here: Map<String, Entry>,
+    steps: Map<String, Step>,
+    looking: Boolean,
+    selected: String?,
+    onPick: (Entry, Rect?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().padding(bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
+        row.forEachIndexed { x, kana ->
+            Box(Modifier.weight(1f)) {
+                if (kana != null) Cell(kana, here[kana.second], here[kana.second]?.let { steps[it.pkg] }, looking, x + y * 5, here[kana.second]?.pkg?.let { it == selected } == true, onPick)
+            }
         }
     }
 }

@@ -3,10 +3,18 @@ package com.marcusrosado.uchi.ui
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -96,3 +104,11 @@ fun moment(millis: Long): String {
 
 /** "3 MB". */
 fun megabytes(bytes: Long): String = if (bytes < 950_000) "${(bytes + 500) / 1000} kB" else "${(bytes + 500_000) / 1_000_000} MB"
+
+/** Lies over a list while something in it is open, and closes it from wherever one is. */
+@Composable
+fun BoxScope.CloseButton(shown: Boolean, description: String, onClick: () -> Unit) {
+    AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + LocalNavBar.current), scaleIn() + fadeIn(), scaleOut() + fadeOut()) {
+        FilledIconButton(onClick, Modifier.size(56.dp)) { Sym(R.drawable.sym_keyboard_arrow_up, description = description) }
+    }
+}

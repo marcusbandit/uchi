@@ -82,7 +82,7 @@ private fun Rooms(app: UchiApp) {
         Acts(
             install = { if (app.installs.allowed) app.installs.start(it) else { held = it; context.allowInstalls() } },
             cancel = { app.installs.cancel(it.pkg) },
-            confirm = { context.open(it.ask) },
+            confirm = { if (context.open(it.ask)) app.installs.shown() },
         )
     }
 

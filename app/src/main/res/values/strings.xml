@@ -17,6 +17,7 @@
     <string name="section_absent">Not here yet</string>
     <string name="table_more">Show full kana table</string>
     <string name="table_less">Close kana table</string>
+    <string name="versions_more">Show all versions</string>
     <string name="table_free">%s, no app yet</string>
     <string name="update_all">Update all, %s</string>
     <string name="connect_row">Connect GitHub</string>
