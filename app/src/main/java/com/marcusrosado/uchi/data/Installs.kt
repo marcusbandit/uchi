@@ -97,18 +97,24 @@ class Installs(private val context: Context, private val hub: Hub, private val s
     val allowed get() = context.packageManager.canRequestPackageInstalls()
 
     fun start(entries: List<Entry>) = scope.launch(Dispatchers.Main) {
-        // An update of Uchi ends Uchi, so it goes last.
-        val (self, others) = entries.filter { it.offer != null && _steps.value[it.pkg]?.busy != true }.partition { it.pkg == context.packageName }
-        if (self.isEmpty() && others.isEmpty()) return@launch
-        (others + self).forEach { set(it.pkg, Step.Queued(it.name)) }
-        val first = others.map { run(it, emptyList()) }
-        self.forEach { run(it, first) }
+        val new = entries.filter { it.offer != null && _steps.value[it.pkg]?.busy != true }
+        if (new.isEmpty()) return@launch
+        new.forEach { set(it.pkg, Step.Queued(it.name)) }
+        new.forEach(::run)
         ContextCompat.startForegroundService(context, Intent(context, InstallService::class.java))
     }
 
-    private fun run(entry: Entry, after: List<Job>): Job {
+    /** An update of Uchi ends Uchi, so it lets everything else finish, also what was asked for later. */
+    private suspend fun afterTheOthers() {
+        while (true) {
+            val others = withContext(Dispatchers.Main) { jobs.filterKeys { it != context.packageName }.values.filter { it.isActive } }
+            if (others.isEmpty()) return
+            others.joinAll()
+        }
+    }
+
+    private fun run(entry: Entry) {
         val job = scope.launch(Dispatchers.IO, CoroutineStart.LAZY) {
-            after.joinAll()
             try {
                 install(entry)
                 set(entry.pkg, null)
@@ -126,7 +132,6 @@ class Installs(private val context: Context, private val hub: Hub, private val s
         }
         jobs[entry.pkg] = job
         job.start()
-        return job
     }
 
     fun cancel(pkg: String) {
@@ -154,6 +159,7 @@ class Installs(private val context: Context, private val hub: Hub, private val s
         try {
             installer.openSession(id).use { session ->
                 downloads.withPermit { download(entry, build, session) }
+                if (entry.pkg == context.packageName) afterTheOthers()
                 installs.withLock {
                     set(entry.pkg, Step.Installing(entry.name))
                     val answer = CompletableDeferred<Intent>()

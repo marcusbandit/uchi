@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -69,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.data.BadToken
@@ -136,7 +138,8 @@ fun HomeList(
             ) {
                 fun wide(key: String, content: @Composable LazyGridItemScope.() -> Unit) = item(key, { GridItemSpan(maxLineSpan) }, "wide", content)
                 val updates = home.updates
-                val others = home.entries.filter { it.kana == null && it.standing != Standing.Update }
+                val table = placed(home.entries)
+                val others = home.entries.filter { table[it.kana] != it && it.standing != Standing.Update }
                 val installed = others.filter { it.installed != null }
                 val absent = others.filter { it.installed == null }
 
@@ -152,7 +155,7 @@ fun HomeList(
                 items(updates, { "update " + it.pkg }, { GridItemSpan(maxLineSpan) }, { "update" }) { entry ->
                     UpdateCard(entry, steps[entry.pkg], acts, onPick, Modifier.animateItem().padding(bottom = 10.dp))
                 }
-                if (home.ready) wide("table") { KanaTable(home.entries, home.looking, selected, onPick, Modifier.animateItem().padding(top = 6.dp)) }
+                if (home.ready) wide("table") { KanaTable(table, steps, home.looking, selected, onPick, Modifier.animateItem().padding(top = 6.dp)) }
                 if (installed.isNotEmpty()) wide("others") { Heading(R.string.section_others, Modifier.animateItem()) }
                 items(installed, { it.pkg }, contentType = { "tile" }) { OtherTile(it, steps[it.pkg], it.pkg == selected, onPick, Modifier.animateItem()) }
                 if (absent.isNotEmpty()) wide("absent") { Heading(R.string.section_absent, Modifier.animateItem()) }
@@ -284,15 +287,23 @@ private fun OtherTile(entry: Entry, step: Step?, selected: Boolean, onPick: (Ent
     ) {
         Box(Modifier.onGloballyPositioned { spot.rect = it.boundsInWindow().also { r -> Landings.places[entry.pkg] = r } }, Alignment.Center) {
             AppIcon(entry, 64.dp)
-            when (step) {
-                is Step.Loading -> CircularWavyProgressIndicator({ step.part }, Modifier.size(76.dp), color = c.onSurface)
-                is Step.Queued, is Step.Installing, is Step.Confirm -> CircularWavyProgressIndicator(Modifier.size(76.dp), color = c.onSurface)
-                else -> if (step is Step.Failed || entry.standing == Standing.OtherKey) {
-                    Sym(R.drawable.sym_error_fill, Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).background(c.surface, CircleShape), tint = c.error)
-                }
-            }
+            Mark(entry, step, 76.dp)
         }
         Text(entry.name.replace(Humps, "\u200B"), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+/** On an app's icon: how far its install is, or that something is in its way. */
+@Composable
+fun BoxScope.Mark(entry: Entry, step: Step?, ring: Dp) {
+    val c = MaterialTheme.colorScheme
+    val round = Modifier.align(Alignment.Center).size(ring)
+    when (step) {
+        is Step.Loading -> CircularWavyProgressIndicator({ step.part }, round, color = c.onSurface)
+        is Step.Queued, is Step.Installing, is Step.Confirm -> CircularWavyProgressIndicator(round, color = c.onSurface)
+        else -> if (step is Step.Failed || entry.standing == Standing.OtherKey) Sym(
+            R.drawable.sym_error_fill, Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(24.dp).background(c.surface, CircleShape), note(entry, step), c.error,
+        )
     }
 }
 

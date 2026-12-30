@@ -82,10 +82,12 @@ fun SettingsPage(
             row(2, R.drawable.sym_waving_hand, R.string.intro_again, onIntro)
             // Uchi's own updater, which also works when the list does not.
             val new = self?.takeIf { it.standing == Standing.Update || step?.busy == true }
+            val stuck = self?.takeIf { it.standing == Standing.OtherKey }
             row(
                 3, R.drawable.sym_info, R.string.version, { if (new == null && look != SelfLook.Looking) onLook() },
                 when {
                     new != null -> note(new, step)
+                    stuck != null -> note(stuck, null)
                     look == SelfLook.Failed -> BuildConfig.VERSION_NAME + "\n" + stringResource(R.string.trouble_self)
                     else -> BuildConfig.VERSION_NAME
                 },
@@ -93,7 +95,7 @@ fun SettingsPage(
                 when {
                     new != null -> RowAction(new, step, acts)
                     look == SelfLook.Looking -> LoadingIndicator(Modifier.size(40.dp))
-                    look == SelfLook.Done -> Text(stringResource(R.string.up_to_date))
+                    look == SelfLook.Done && stuck == null -> Text(stringResource(R.string.up_to_date))
                     else -> TextButton(onLook, ButtonDefaults.shapes()) { Text(stringResource(R.string.refresh)) }
                 }
             }

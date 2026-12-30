@@ -1,8 +1,10 @@
 package com.marcusrosado.uchi
 
 import com.marcusrosado.uchi.data.Asset
+import com.marcusrosado.uchi.data.BrokenApk
 import com.marcusrosado.uchi.data.Build
 import com.marcusrosado.uchi.data.Device
+import com.marcusrosado.uchi.data.Entry
 import com.marcusrosado.uchi.data.Facts
 import com.marcusrosado.uchi.data.Installed
 import com.marcusrosado.uchi.data.Release
@@ -13,6 +15,7 @@ import com.marcusrosado.uchi.data.entries
 import com.marcusrosado.uchi.data.pick
 import com.marcusrosado.uchi.data.shelves
 import com.marcusrosado.uchi.data.stem
+import com.marcusrosado.uchi.ui.placed
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -97,11 +100,25 @@ class CatalogTest {
     }
 
     @Test fun `an app under a new package name replaces the old one`() {
-        val old = shelf(build(3).copy(at = 1), pkg = "old")
-        val new = shelf(build(1).copy(at = 2), pkg = "new")
-        fun listed(vararg have: Installed) = entries(listOf(old, new), have.toList(), emptyMap(), fold).map { it.pkg }
-        assertEquals(listOf("new"), listed())
-        assertEquals(setOf("old", "new"), listed(installed(3, pkg = "old")).toSet())
+        fun one(pkg: String, at: Long, file: String, needs: Set<String> = emptySet()) = shelf(build(1, needs = needs).copy(at = at, asset = asset(file)), pkg = pkg)
+        val old = one("old", 1, "app-2.0.apk")
+        fun listed(other: Shelf, vararg have: Installed) = entries(listOf(old, other), have.toList(), emptyMap(), fold).map { it.pkg }.toSet()
+        assertEquals(setOf("new"), listed(one("new", 2, "app-3.0.apk")))
+        assertEquals(setOf("old", "new"), listed(one("new", 2, "app-3.0.apk"), installed(1, pkg = "old")))
+        assertEquals(setOf("old", "tool"), listed(one("tool", 2, "tool-3.0.apk")))
+        assertEquals(setOf("old"), listed(one("tv", 2, "app-3.0.apk", setOf("android.software.leanback"))))
+    }
+
+    @Test fun `a file that cannot be read leaves the rest of the look alone`() = runBlocking {
+        val releases = listOf(release("v2", 2, "app-2.0.apk"), release("v1", 1, "tool-1.0.apk"))
+        val out = shelves(Repo("app", "me/app"), releases, fold) { if (it.name.startsWith("app")) throw BrokenApk("") else Facts("tool", 1, "1") }
+        assertEquals(listOf("tool"), out.map { it.pkg })
+    }
+
+    @Test fun `each kana has room for one app, and only real ones count`() {
+        fun one(pkg: String, kana: String?, have: Boolean = false) = Entry(pkg, pkg, Standing.Absent, if (have) installed(1, pkg = pkg) else null, kana = kana)
+        val table = placed(listOf(one("a", "e"), one("b", "e", have = true), one("c", "si"), one("d", null)))
+        assertEquals(mapOf("e" to "b"), table.mapValues { it.value.pkg })
     }
 
     @Test fun `Uchi is in its own list, released or not`() {

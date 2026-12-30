@@ -79,13 +79,14 @@ class GitHub(private val token: String?, private val owner: String) {
 
     suspend fun repo(name: String): Repo = ask("repos/$name") { json.decodeFromString<Repo>(it) }
 
-    /** Newest first. Drafts come before everything else for whoever may see them, so pages of only those are passed. */
+    /** Newest first. Drafts come before everything else for whoever may see them, so it goes on until there are enough others. */
     suspend fun releases(repo: String): List<Release> {
+        val out = mutableListOf<Release>()
         var page = 1
         while (true) {
             val some = ask("repos/$repo/releases?per_page=40&page=${page++}") { json.decodeFromString<List<Release>>(it) }
-            val out = some.filter { !it.draft }
-            if (out.isNotEmpty() || some.size < 40) return out
+            out += some.filter { !it.draft }
+            if (out.size >= 40 || some.size < 40) return out
         }
     }
 

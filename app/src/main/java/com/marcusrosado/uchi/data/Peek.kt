@@ -25,6 +25,9 @@ data class Facts(
     val label: String? = null,
 )
 
+/** The file is not an APK that can be read, and asking again will not help. */
+class BrokenApk(why: String, cause: Throwable? = null) : IOException(why, cause)
+
 /** Part of a file: [count] bytes from [from]. */
 fun interface Slice {
     fun read(from: Long, count: Int): ByteArray
@@ -38,10 +41,17 @@ fun interface Slice {
 object Peek {
     private const val TAIL = 128 * 1024
 
-    fun facts(size: Long, slice: Slice): Facts {
+    fun facts(size: Long, slice: Slice): Facts = try {
+        read(size, slice)
+    } catch (e: RuntimeException) {
+        // A broken file has offsets that lead nowhere.
+        throw BrokenApk("Broken APK", e)
+    }
+
+    private fun read(size: Long, slice: Slice): Facts {
         val file = Tail(size, slice)
         val end = file.tail.lastIndexOfInt(0x06054b50)
-        if (end < 0) throw IOException("Not a zip file")
+        if (end < 0) throw BrokenApk("Not a zip file")
         val eocd = file.tail.little(end)
         val indexSize = eocd.getInt(12)
         val indexAt = eocd.getInt(16).toLong() and 0xffffffffL
@@ -60,7 +70,7 @@ object Peek {
             if (name.startsWith("lib/") && name.endsWith(".so")) abis += name.split('/')[1]
             index.position(p + 46 + nameSize + rest)
         }
-        val xml = file.entry(manifest ?: throw IOException("No manifest"))
+        val xml = file.entry(manifest ?: throw BrokenApk("No manifest"))
         return Manifest.read(xml).copy(abis = abis, signers = signers(file, indexAt))
     }
 
@@ -72,7 +82,7 @@ object Peek {
         val tail: ByteArray = slice.read(from, (size - from).toInt())
 
         fun read(at: Long, count: Int): ByteArray {
-            if (at < 0 || count < 0 || count > 64 * 1024 * 1024) throw IOException("Broken APK")
+            if (at < 0 || count < 0 || count > 64 * 1024 * 1024) throw BrokenApk("Broken APK")
             if (at < from) return slice.read(at, count)
             val i = (at - from).toInt()
             return tail.copyOfRange(i, i + count)
@@ -119,7 +129,7 @@ object Peek {
     private fun ByteBuffer.lengthPrefixed() = part(getInt())
 
     private fun ByteBuffer.part(length: Int): ByteBuffer {
-        if (length < 0 || length > remaining()) throw IOException("Broken signature")
+        if (length < 0 || length > remaining()) throw BrokenApk("Broken signature")
         val part = slice(position(), length).order(ByteOrder.LITTLE_ENDIAN)
         position(position() + length)
         return part
@@ -177,7 +187,7 @@ private object Manifest {
             }
             at += size
         }
-        if (facts.pkg.isEmpty()) throw IOException("No package name")
+        if (facts.pkg.isEmpty()) throw BrokenApk("No package name")
         return facts.copy(needs = needs)
     }
 

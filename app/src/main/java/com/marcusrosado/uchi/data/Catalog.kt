@@ -107,7 +107,13 @@ suspend fun shelves(repo: Repo, releases: List<Release>, device: Device, peek: s
     }
     val shelves = byStem.values.flatMap { all ->
         val newest = listOfNotNull(all.firstOrNull { !it.first.prerelease }, all.firstOrNull { it.first.prerelease })
-        val builds = newest.map { (r, a) -> Build(r.tag, r.prerelease, r.time, a, peek(a)) }
+        val builds = newest.mapNotNull { (r, a) ->
+            try {
+                Build(r.tag, r.prerelease, r.time, a, peek(a))
+            } catch (_: BrokenApk) {
+                null
+            }
+        }
         val notes = all.map { (r, _) -> Note(r.tag, r.prerelease, r.time, r.notes.orEmpty(), r.page) }
         builds.groupBy { it.facts.pkg }.map { (pkg, own) -> Shelf(pkg, repo.full, nameFor(repo, own), repo.private, own, notes, repo.kana) }
     }

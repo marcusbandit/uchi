@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposePath
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.data.Entry
+import com.marcusrosado.uchi.data.Step
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,10 +73,15 @@ private val Table: List<List<Pair<String, String>?>> = listOf(
     "ハha ヒhi フfu ヘhe ホho", "マma ミmi ムmu メme モmo", "ヤya - ユyu - ヨyo", "ラra リri ルru レre ロro", "ワwa - - - ヲwo", "ンn - - - -",
 ).map { row -> row.split(' ').map { if (it == "-") null else it.take(1) to it.drop(1) } }
 
+private val Places = Table.flatten().mapNotNull { it?.second }.toSet()
+
+/** The one app each kana has room for. One on the phone goes before one that is not. */
+fun placed(entries: List<Entry>): Map<String, Entry> =
+    entries.filter { it.kana != null && it.kana in Places }.groupBy { it.kana!! }.mapValues { (_, same) -> same.firstOrNull { it.installed != null } ?: same.first() }
+
 /** The apps named after the kana, each in its place, and room for the ones to come. */
 @Composable
-fun KanaTable(entries: List<Entry>, looking: Boolean, selected: String?, onPick: (Entry, Rect?) -> Unit, modifier: Modifier = Modifier) {
-    val here = entries.filter { it.kana != null }.associateBy { it.kana!! }
+fun KanaTable(here: Map<String, Entry>, steps: Map<String, Step>, looking: Boolean, selected: String?, onPick: (Entry, Rect?) -> Unit, modifier: Modifier = Modifier) {
     // One row more than there are apps for, until all of it is asked for.
     val reached = Table.indexOfLast { row -> row.any { it != null && it.second in here } }.coerceAtLeast(0)
     var all by rememberSaveable { mutableStateOf(false) }
@@ -93,7 +100,7 @@ fun KanaTable(entries: List<Entry>, looking: Boolean, selected: String?, onPick:
             ) {
                 row.forEachIndexed { x, kana ->
                     Box(Modifier.weight(1f)) {
-                        if (kana != null) Cell(kana, here[kana.second], looking, x + y * 5, !fading, here[kana.second]?.pkg?.let { it == selected } == true, onPick)
+                        if (kana != null) Cell(kana, here[kana.second], here[kana.second]?.let { steps[it.pkg] }, looking, x + y * 5, !fading, here[kana.second]?.pkg?.let { it == selected } == true, onPick)
                     }
                 }
             }
@@ -102,7 +109,7 @@ fun KanaTable(entries: List<Entry>, looking: Boolean, selected: String?, onPick:
 }
 
 @Composable
-private fun Cell(kana: Pair<String, String>, entry: Entry?, looking: Boolean, place: Int, live: Boolean, selected: Boolean, onPick: (Entry, Rect?) -> Unit) {
+private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking: Boolean, place: Int, live: Boolean, selected: Boolean, onPick: (Entry, Rect?) -> Unit) {
     val c = MaterialTheme.colorScheme
     val hop = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -121,39 +128,43 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, looking: Boolean, pl
     val spot = remember { Spot() }
     val free = stringResource(R.string.table_free, kana.second)
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f)
-                .onGloballyPositioned { spot.rect = it.boundsInWindow() }
-                .graphicsLayer {
-                    translationY = -hop.value * 7.dp.toPx()
-                    rotationZ = hop.value * if (place % 2 == 0) -4f else 4f
-                }
-                .clip(RoundedCornerShape(22.dp))
-                .then(
-                    if (!live) Modifier
-                    else Modifier.clickable(remember { MutableInteractionSource() }, androidx.compose.material3.ripple(), onClickLabel = null) {
-                        if (entry != null) {
-                            onPick(entry, spot.rect)
-                        } else {
-                            touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            scope.launch {
-                                hop.animateTo(1f, spring(stiffness = Spring.StiffnessMedium))
-                                hop.animateTo(0f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessMediumLow))
+        Box {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(1f)
+                    .onGloballyPositioned { spot.rect = it.boundsInWindow() }
+                    .graphicsLayer {
+                        translationY = -hop.value * 7.dp.toPx()
+                        rotationZ = hop.value * if (place % 2 == 0) -4f else 4f
+                    }
+                    .clip(RoundedCornerShape(22.dp))
+                    .then(
+                        if (!live) Modifier
+                        else Modifier.clickable(remember { MutableInteractionSource() }, androidx.compose.material3.ripple(), onClickLabel = null) {
+                            if (entry != null) {
+                                onPick(entry, spot.rect)
+                            } else {
+                                touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                scope.launch {
+                                    hop.animateTo(1f, spring(stiffness = Spring.StiffnessMedium))
+                                    hop.animateTo(0f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessMediumLow))
+                                }
                             }
-                        }
-                    }.semantics { contentDescription = entry?.name ?: free },
-                ),
-            Alignment.Center,
-        ) {
-            when {
-                entry?.installed != null -> Tile(entry)
-                else -> {
-                    if (entry != null) Box(Modifier.fillMaxSize().background(tintOf(entry).brush))
-                    // An empty place is drawn in outline. An app fills it with ink.
-                    Glyph(kana.first, if (entry != null) Ink else c.onSurface.copy(alpha = 0.6f), entry != null, Modifier.fillMaxSize())
+                        }.semantics { contentDescription = entry?.name ?: free },
+                    ),
+                Alignment.Center,
+            ) {
+                when {
+                    entry?.installed != null -> Tile(entry)
+                    else -> {
+                        if (entry != null) Box(Modifier.fillMaxSize().background(tintOf(entry).brush))
+                        // An empty place is drawn in outline. An app fills it with ink.
+                        Glyph(kana.first, if (entry != null) Ink else c.onSurface.copy(alpha = 0.6f), entry != null, Modifier.fillMaxSize())
+                    }
                 }
+                if (selected) Box(Modifier.fillMaxSize().border(3.dp, c.onSurface, RoundedCornerShape(22.dp)))
+                if (entry != null && step?.busy == true) Box(Modifier.fillMaxSize().background(c.surface.copy(alpha = 0.7f)))
             }
-            if (selected) Box(Modifier.fillMaxSize().border(3.dp, c.onSurface, RoundedCornerShape(22.dp)))
+            if (entry != null) Mark(entry, step, 52.dp)
         }
         Text(
             entry?.name ?: kana.second, Modifier.fillMaxWidth().clearAndSetSemantics { },

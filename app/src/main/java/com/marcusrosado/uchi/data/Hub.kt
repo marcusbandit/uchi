@@ -144,9 +144,12 @@ class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope)
                 lookAtSelf()
                 val look = look(github(), catalog.value ?: Catalog(), token != null, phone.device)
                 installed.value = phone.installed()
-                catalog.value = look.catalog
+                // Uchi's own repository stays, also for an account that does not have it.
+                val self = catalog.value?.memos.orEmpty().filterKeys { it == BuildConfig.REPO }
+                val now = look.catalog.copy(memos = self + look.catalog.memos)
+                catalog.value = now
                 trouble = look.trouble
-                write(look.catalog)
+                write(now)
             } catch (e: IOException) {
                 trouble = e
             } catch (e: SerializationException) {

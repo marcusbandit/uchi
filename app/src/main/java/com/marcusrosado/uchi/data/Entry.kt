@@ -53,6 +53,13 @@ private fun tagSays(tag: String, version: String) = tag == version || tag.endsWi
 
 private val Shelf.last get() = builds.maxOfOrNull { it.at } ?: 0
 
+/** Goes on under its own package name with the files [old] stopped getting. */
+private fun Shelf.follows(old: Shelf, device: Device): Boolean {
+    fun files(s: Shelf) = s.builds.map { stem(it.asset.name).removeSuffix("-debug").removeSuffix("-release") }
+    return repo == old.repo && last > old.last && files(this).any { it in files(old) } &&
+        builds.any { device.runs(it.facts) && (!it.early || old.builds.all(Build::early)) }
+}
+
 private val EarlyName = Regex("nightly|alpha|beta|canary|dev|-pr|-rc", RegexOption.IGNORE_CASE)
 
 /**
@@ -66,7 +73,7 @@ fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, 
         val runs = shelf.builds.filter { device.runs(it.facts) }
         if (runs.isEmpty() && installed == null) return@mapNotNull null
         // An app that got a new package name leaves its last release behind under the old one.
-        if (installed == null && shelves.any { it.repo == shelf.repo && it.name == shelf.name && it.last > shelf.last }) return@mapNotNull null
+        if (installed == null && shelves.any { it.follows(shelf, device) }) return@mapNotNull null
         val hasEarly = runs.any { it.early }
         val hasStable = runs.any { !it.early }
         val early = channels[shelf.pkg] ?: (installed != null && follows(installed, runs))

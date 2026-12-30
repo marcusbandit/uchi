@@ -164,7 +164,7 @@ private fun Rooms(app: UchiApp) {
         }
         // Until the list has caught up with an install, it still counts as on its way.
         before.value = steps + before.value.filter { (pkg, step) ->
-            step is Step.Installing && steps[pkg] == null && home.entries.any { it.pkg == pkg && it.standing == Standing.Update }
+            step is Step.Installing && steps[pkg] == null && home.entries.any { it.pkg == pkg && (it.standing == Standing.Update || it.standing == Standing.Absent) }
         }
     }
     SplashLayer(splashes)
