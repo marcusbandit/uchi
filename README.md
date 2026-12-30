@@ -36,7 +36,7 @@ the name says which one it is for, such as `arm64-v8a`.
 ```sh
 scripts/create-avd.sh      # once: a Pixel 10 Pro Fold emulator
 scripts/emulator.sh        # boot it, headless
-scripts/run.sh             # build, install, launch; quick.sh does it with a warm daemon
+scripts/run.sh             # build, install, launch
 scripts/fold.sh fold       # fold, unfold, or state
 scripts/shot.sh name       # screenshot into captures/name.png
 scripts/build.sh :app:testDebugUnitTest
