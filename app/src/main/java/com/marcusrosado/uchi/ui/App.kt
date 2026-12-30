@@ -160,7 +160,7 @@ private fun Rooms(app: UchiApp) {
     val kept = remember { mutableMapOf<String, Tint>() }.apply { putAll(colours) }
     LaunchedEffect(steps, home.entries) {
         landed.forEach { entry ->
-            Landings.places[entry.pkg]?.let { splashes.at(it, kept[entry.pkg] ?: Tint.named(entry.pkg)) }
+            Landings[entry.pkg]?.let { splashes.at(it, kept[entry.pkg] ?: Tint.named(entry.pkg)) }
             touch.performHapticFeedback(HapticFeedbackType.Confirm)
         }
         // Until the list has caught up with an install, it still counts as on its way.

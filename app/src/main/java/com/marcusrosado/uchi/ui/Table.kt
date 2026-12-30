@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.data.Entry
+import com.marcusrosado.uchi.data.Standing
 import com.marcusrosado.uchi.data.Step
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
@@ -181,7 +182,12 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
         Box {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1f)
-                    .onGloballyPositioned { spot.rect = it.boundsInWindow() }
+                    .onGloballyPositioned {
+                        val rect = it.boundsInWindow()
+                        spot.rect = rect
+                        // An update has a card of its own.
+                        if (entry != null && entry.standing != Standing.Update) Landings.places[entry.pkg] = rect
+                    }
                     .graphicsLayer {
                         translationY = -hop.value * 7.dp.toPx()
                         rotationZ = hop.value * if (place % 2 == 0) -4f else 4f
@@ -264,4 +270,9 @@ class Spot {
 /** Where the apps being updated were last seen on screen. */
 object Landings {
     val places = mutableMapOf<String, Rect>()
+
+    /** The pages that are open. They lie over the list. */
+    val posters = mutableMapOf<String, Rect>()
+
+    operator fun get(pkg: String) = posters[pkg] ?: places[pkg]
 }

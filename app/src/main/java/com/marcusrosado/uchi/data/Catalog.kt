@@ -31,9 +31,15 @@ data class Shelf(
     val kana: String? = null,
 )
 
-/** What is remembered of a repository, so one without apps is only asked again after a push. */
+/** What is remembered of a repository, last asked [at] some moment. That is 0 when a file in it could not be read. */
 @Serializable
-data class Memo(val pushed: String?, val shelves: List<Shelf>)
+data class Memo(val pushed: String?, val shelves: List<Shelf>, val at: Long = 0) {
+    /**
+     * One without apps is only asked again after a push. An APK can come long after the push it was
+     * built from, without changing that date, so for a day nothing is certain.
+     */
+    fun holds(repo: Repo) = shelves.isEmpty() && pushed == repo.pushed && at - (pushed?.let { Instant.parse(it).toEpochMilli() } ?: 0) > 86_400_000
+}
 
 @Serializable
 data class Catalog(
@@ -71,13 +77,13 @@ suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device
     val asked = repos.map { repo ->
         async {
             val memo = old.memos[repo.full]
-            if (memo != null && memo.shelves.isEmpty() && memo.pushed == repo.pushed) return@async Triple(repo, memo, null)
+            if (memo?.holds(repo) == true) return@async Triple(repo, memo, null)
             try {
-                val shelves = gate.withPermit {
+                val now = gate.withPermit {
                     limit.get()?.let { throw it }
-                    shelves(repo, github.releases(repo.full), device) { known[it.id to it.updated] ?: github.facts(it, repo.private) }
+                    ask(github, repo, known, device)
                 }
-                Triple(repo, Memo(repo.pushed, shelves), null)
+                Triple(repo, now, null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -97,12 +103,23 @@ suspend fun look(github: GitHub, old: Catalog, signedIn: Boolean, device: Device
 /** Looks at the single repository [name], with nothing else in the way. */
 suspend fun lookAt(github: GitHub, name: String, old: Catalog, device: Device): Catalog {
     val repo = github.repo(name)
-    val known = old.known
-    val shelves = shelves(repo, github.releases(repo.full), device) { known[it.id to it.updated] ?: github.facts(it, repo.private) }
-    return old.copy(memos = old.memos + (repo.full to Memo(repo.pushed, shelves)))
+    return old.copy(memos = old.memos + (repo.full to ask(github, repo, old.known, device)))
 }
 
-/** Sorts a repository's releases into apps. Only the newest build of each kind is opened with [peek]. */
+private suspend fun ask(github: GitHub, repo: Repo, known: Map<Pair<Long, String>, Facts>, device: Device): Memo {
+    var at = System.currentTimeMillis()
+    val shelves = shelves(repo, github.releases(repo.full), device) {
+        try {
+            known[it.id to it.updated] ?: github.facts(it, repo.private)
+        } catch (e: BrokenApk) {
+            at = 0
+            throw e
+        }
+    }
+    return Memo(repo.pushed, shelves, at)
+}
+
+/** Sorts a repository's releases into apps. Only the newest readable build of each kind is opened with [peek]. */
 suspend fun shelves(repo: Repo, releases: List<Release>, device: Device, peek: suspend (Asset) -> Facts): List<Shelf> {
     val out = releases.filter { !it.draft && it.published != null }.sortedByDescending { it.published }
     val byStem = LinkedHashMap<String, MutableList<Pair<Release, Asset>>>()
@@ -112,12 +129,13 @@ suspend fun shelves(repo: Repo, releases: List<Release>, device: Device, peek: s
         }
     }
     val shelves = byStem.values.flatMap { all ->
-        val newest = listOfNotNull(all.firstOrNull { !it.first.prerelease }, all.firstOrNull { it.first.prerelease })
-        val builds = newest.mapNotNull { (r, a) ->
-            try {
-                Build(r.tag, r.prerelease, r.time, a, peek(a))
-            } catch (_: BrokenApk) {
-                null
+        val builds = listOf(false, true).mapNotNull { early ->
+            all.filter { it.first.prerelease == early }.take(3).firstNotNullOfOrNull { (r, a) ->
+                try {
+                    Build(r.tag, r.prerelease, r.time, a, peek(a))
+                } catch (_: BrokenApk) {
+                    null
+                }
             }
         }
         val notes = all.map { (r, _) -> Note(r.tag, r.prerelease, r.time, r.notes.orEmpty(), r.page) }

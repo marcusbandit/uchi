@@ -2,7 +2,6 @@ package com.marcusrosado.uchi.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -42,6 +41,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -126,7 +126,7 @@ fun AppPage(entry: Entry, step: Step?, acts: Acts, onChannel: (Boolean) -> Unit)
         val opened = pieces(news.firstOrNull { it.tag == open })
         var long by remember(newest?.tag) { mutableStateOf(false) }
         val rows = if (all || news.size <= Rows + 1) news else news.take(Rows)
-        val closable = open != null || all
+        val closable = news.any { it.tag == open } || rows.size > Rows + 1
         val above = if (entry.early != null) 2 else 1
         fun close() {
             // The peek lies between the newest and the others.
@@ -137,7 +137,6 @@ fun AppPage(entry: Entry, step: Step?, acts: Acts, onChannel: (Boolean) -> Unit)
                 all = false
             }
         }
-        BackHandler(closable) { close() }
         Box(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding())) {
             LazyColumn(
                 Modifier.fillMaxSize(), scroll,
@@ -163,7 +162,7 @@ fun AppPage(entry: Entry, step: Step?, acts: Acts, onChannel: (Boolean) -> Unit)
                     }
                 }
             }
-            CloseButton(closable, stringResource(R.string.close)) { close() }
+            CloseButton(closable, closable, stringResource(R.string.close)) { close() }
         }
     }
 }
@@ -179,9 +178,10 @@ private fun Poster(entry: Entry, step: Step?, acts: Acts) {
         is Step.Queued -> 0f
         else -> null
     }
+    DisposableEffect(entry.pkg) { onDispose { Landings.posters -= entry.pkg } }
     CompositionLocalProvider(LocalContentColor provides Ink) {
         Column(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().onGloballyPositioned { Landings.places[entry.pkg] = it.boundsInWindow() }.clip(RoundedCornerShape(36.dp)).flood(tintOf(entry), part, full = part == null).padding(24.dp),
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().onGloballyPositioned { Landings.posters[entry.pkg] = it.boundsInWindow() }.clip(RoundedCornerShape(36.dp)).flood(tintOf(entry), part, full = part == null).padding(24.dp),
             Arrangement.spacedBy(20.dp),
         ) {
             AppIcon(entry, 112.dp)

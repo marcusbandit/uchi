@@ -1,6 +1,5 @@
 package com.marcusrosado.uchi.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,8 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -137,9 +133,8 @@ fun HomeList(
             tall = false
         }
     }
-    BackHandler(tall && front) { close() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tall = false }
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val top = LocalStatusBar.current
     Box(Modifier.fillMaxSize().background(page).drawBehind { drawRect(skyBrush(sky, page, 620.dp.toPx() / size.height)) }) {
         PullToRefreshBox(
             isRefreshing = pulled,
@@ -192,7 +187,7 @@ fun HomeList(
             }
         }
         val inTable by remember { derivedStateOf { scroll.layoutInfo.visibleItemsInfo.any { it.key == "table" } } }
-        CloseButton(tall && inTable, stringResource(R.string.table_less)) { close() }
+        CloseButton(tall && inTable, tall && front, stringResource(R.string.table_less)) { close() }
         // What scrolls by must not run into the clock.
         val under by remember { derivedStateOf { scroll.canScrollBackward } }
         if (under) Box(Modifier.fillMaxWidth().height(top + 16.dp).background(Brush.verticalGradient(0f to sky[0], 0.65f to sky[0].copy(alpha = 0.9f), 1f to sky[0].copy(alpha = 0f))))

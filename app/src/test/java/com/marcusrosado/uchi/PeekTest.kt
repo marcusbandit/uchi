@@ -1,10 +1,15 @@
 package com.marcusrosado.uchi
 
+import com.marcusrosado.uchi.data.BrokenApk
 import com.marcusrosado.uchi.data.Peek
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -39,5 +44,17 @@ class PeekTest {
             assertTrue("${apk.name} read $read bytes", read < 1_500_000 || read <= apk.length())
             println("${apk.name}: $facts, $read of ${apk.length()} bytes")
         }
+    }
+
+    @Test fun `a manifest that does not unpack is a broken file, not a broken connection`() {
+        val zip = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use {
+                it.putNextEntry(ZipEntry("AndroidManifest.xml"))
+                it.write(ByteArray(5000) { i -> (i * 31 % 97).toByte() })
+            }
+        }.toByteArray()
+        // Right behind the entry's own header, where the packed bytes are.
+        for (i in 49..80) zip[i] = -1
+        assertThrows(BrokenApk::class.java) { Peek.facts(zip.size.toLong()) { from, count -> zip.copyOfRange(from.toInt(), from.toInt() + count) } }
     }
 }

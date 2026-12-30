@@ -27,6 +27,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -37,7 +38,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
@@ -47,7 +50,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Why { Offline, Space, OtherKey, Damaged, Refused, Other }
 
@@ -189,6 +191,7 @@ class Installs(private val context: Context, private val hub: Hub, private val s
     private class Stopped(val why: Why?, val detail: String? = null) : Exception()
 
     /** Gives the file to the user's own installer. That one reports nothing back, so what is on the phone has to tell. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun handOver(entry: Entry) {
         val build = entry.offer!!
         val self = entry.pkg == context.packageName
@@ -208,10 +211,17 @@ class Installs(private val context: Context, private val hub: Hub, private val s
                 asks.trySend(ask)
                 combine(hub.home, returns) { home, back -> home.landed() || back > before }.first { it }
             }
-            // Many go on in the background. Without news after a while it was a no, and the file stays for another try.
-            withTimeoutOrNull(45.seconds) { hub.home.first { it.landed() } } ?: throw Stopped(null)
+            // Many go on in the background, longer for a big app. Without news after a while it was a no,
+            // unless the installer is up once more. The file stays for another try.
+            val patience = 45.seconds + (build.asset.size / 4_000_000).seconds
+            val landed = combine(hub.home, showing) { home, open -> if (home.landed()) true else if (open) null else false }
+                .distinctUntilChanged()
+                .mapLatest { now -> if (now == false) delay(patience); now }
+                .first { it != null }
+            if (landed != true) throw Stopped(null)
         } catch (e: Exception) {
-            if (self) Updated.expect(context, false)
+            // It may still get in after Uchi stopped waiting.
+            if (self && e !is Stopped) Updated.expect(context, false)
             throw e
         }
         file.delete()

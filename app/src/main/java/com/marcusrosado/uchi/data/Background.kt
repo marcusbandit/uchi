@@ -164,6 +164,9 @@ class InstallService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Android gives this kind of service six hours a day. A question nobody answered can take that long. */
+    override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
+
     override fun onDestroy() {
         scope.cancel()
         awake?.takeIf { it.isHeld }?.release()

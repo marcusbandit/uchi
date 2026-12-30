@@ -96,7 +96,12 @@ object Peek {
             val skip = 30 + (raw.getShort(26).toInt() and 0xffff) + (raw.getShort(28).toInt() and 0xffff)
             val data = if (skip + e.packed <= room) raw.array().copyOfRange(skip, skip + e.packed) else read(e.at + skip, e.packed)
             if (e.method == 0) return data
-            return InflaterInputStream(ByteArrayInputStream(data), Inflater(true)).readBytes()
+            return try {
+                InflaterInputStream(ByteArrayInputStream(data), Inflater(true)).readBytes()
+            } catch (e: IOException) {
+                // It is all here already, so this is the file and not the network.
+                throw BrokenApk("Broken manifest", e)
+            }
         }
     }
 

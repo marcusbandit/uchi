@@ -7,6 +7,7 @@ import com.marcusrosado.uchi.data.Device
 import com.marcusrosado.uchi.data.Entry
 import com.marcusrosado.uchi.data.Facts
 import com.marcusrosado.uchi.data.Installed
+import com.marcusrosado.uchi.data.Memo
 import com.marcusrosado.uchi.data.Release
 import com.marcusrosado.uchi.data.Repo
 import com.marcusrosado.uchi.data.Shelf
@@ -16,9 +17,12 @@ import com.marcusrosado.uchi.data.pick
 import com.marcusrosado.uchi.data.shelves
 import com.marcusrosado.uchi.data.stem
 import com.marcusrosado.uchi.ui.placed
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CatalogTest {
@@ -113,6 +117,31 @@ class CatalogTest {
         val releases = listOf(release("v2", 2, "app-2.0.apk"), release("v1", 1, "tool-1.0.apk"))
         val out = shelves(Repo("app", "me/app"), releases, fold) { if (it.name.startsWith("app")) throw BrokenApk("") else Facts("tool", 1, "1") }
         assertEquals(listOf("tool"), out.map { it.pkg })
+    }
+
+    @Test fun `an app whose newest file is broken is offered as it was before`() = runBlocking {
+        val releases = listOf(release("v2", 2, "app-2.0.apk"), release("v1", 1, "app-1.0.apk"))
+        val out = shelves(Repo("app", "me/app"), releases, fold) { if ("2.0" in it.name) throw BrokenApk("") else Facts("app", 1, "1") }
+        assertEquals(listOf("v1"), out.single().builds.map { it.tag })
+    }
+
+    @Test fun `nightlies with a package name of their own stay beside the stable app`() {
+        fun one(pkg: String, at: Long, early: Boolean) = shelf(build(1, early).copy(at = at, asset = asset("app-$at.0.apk")), pkg = pkg)
+        fun listed(vararg all: Shelf) = entries(all.toList(), emptyList(), emptyMap(), fold).map { it.pkg }.toSet()
+        assertEquals(setOf("nightly", "app"), listed(one("nightly", 1, true), one("app", 2, false)))
+        assertEquals(setOf("nightly", "app"), listed(one("nightly", 3, true), one("app", 2, false)))
+        assertEquals(setOf("new"), listed(one("nightly", 1, true), one("new", 2, true)))
+    }
+
+    @Test fun `a repository without apps is asked again after a push, and for a day after it`() {
+        val pushed = "2026-01-01T00:00:00Z"
+        val then = Instant.parse(pushed).toEpochMilli()
+        val repo = Repo("app", "me/app", pushed = pushed)
+        assertTrue(Memo(pushed, emptyList(), then + 90_000_000).holds(repo))
+        assertFalse(Memo(pushed, emptyList(), then + 600_000).holds(repo))
+        assertFalse(Memo("2025-12-01T00:00:00Z", emptyList(), then).holds(repo))
+        assertFalse(Memo(pushed, emptyList(), 0).holds(repo))
+        assertFalse(Memo(pushed, listOf(shelf(build(1))), then + 90_000_000).holds(repo))
     }
 
     @Test fun `each kana has room for one app, and only real ones count`() {

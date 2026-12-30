@@ -56,8 +56,9 @@ private val Shelf.last get() = builds.maxOfOrNull { it.at } ?: 0
 /** Goes on under its own package name with the files [old] stopped getting. */
 private fun Shelf.follows(old: Shelf, device: Device): Boolean {
     fun files(s: Shelf) = s.builds.map { stem(it.asset.name).removeSuffix("-debug").removeSuffix("-release") }
-    return repo == old.repo && last > old.last && files(this).any { it in files(old) } &&
-        builds.any { device.runs(it.facts) && (!it.early || old.builds.all(Build::early)) }
+    // Nightlies under a name of their own stand beside the stable app, whichever is newer.
+    val early = old.builds.all(Build::early)
+    return repo == old.repo && files(this).any { it in files(old) } && builds.any { device.runs(it.facts) && it.early == early && it.at > old.last }
 }
 
 private val EarlyName = Regex("nightly|alpha|beta|canary|dev|-pr|-rc", RegexOption.IGNORE_CASE)
