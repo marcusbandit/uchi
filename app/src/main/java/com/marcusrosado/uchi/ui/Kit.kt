@@ -1,0 +1,93 @@
+package com.marcusrosado.uchi.ui
+
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.marcusrosado.uchi.R
+import com.marcusrosado.uchi.data.Entry
+import com.marcusrosado.uchi.data.Phone
+import java.util.Date
+
+/** A Material Symbol: `Sym(R.drawable.sym_settings)`. scripts/symbols.sh fetches the ones the code names. */
+@Composable
+fun Sym(@DrawableRes id: Int, modifier: Modifier = Modifier, description: String? = null, tint: Color = LocalContentColor.current) =
+    Icon(painterResource(id), description, modifier, tint)
+
+/** How much of the phone's navigation bar lies over the pane this is in. */
+val LocalNavBar = compositionLocalOf { 0.dp }
+
+/** How to leave the page being shown, or null while it stands beside the list. */
+val LocalBack = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+val LocalPhone = staticCompositionLocalOf<Phone> { error("No phone") }
+
+@Composable
+fun BackButton() {
+    val back = LocalBack.current ?: return
+    IconButton(back, IconButtonDefaults.shapes()) { Sym(R.drawable.sym_arrow_back, description = stringResource(R.string.back)) }
+}
+
+/** The app's own icon, or its first letter while it is not on the phone. */
+@Composable
+fun AppIcon(entry: Entry, size: Dp, modifier: Modifier = Modifier) {
+    val app = entry.installed
+    val phone = LocalPhone.current
+    val icon by produceState(app?.let(phone::cachedIcon), app) { if (app != null) value = phone.icon(app) }
+    val bitmap = icon.takeIf { app != null }
+    if (bitmap != null) {
+        Image(bitmap.asImageBitmap(), null, modifier.size(size))
+        return
+    }
+    val c = MaterialTheme.colorScheme
+    Box(modifier.size(size).background(if (app == null) c.secondaryContainer else Color.Transparent, MaterialShapes.Cookie9Sided.toShape()), Alignment.Center) {
+        if (app == null) {
+            val letter = with(LocalDensity.current) { (size * 0.42f).toSp() }
+            Text(
+                entry.name.take(1).uppercase(), color = c.onSecondaryContainer,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = letter, lineHeight = letter, fontWeight = FontWeight.Bold),
+            )
+        }
+    }
+}
+
+/** Lets a long version break at its dots and dashes instead of in the middle of a number. */
+fun String.breakable() = replace(Regex("(?<=[.-])(?=\\w)"), "\u200B")
+
+/** The time today, the date before that. */
+@Composable
+fun moment(millis: Long): String {
+    val context = LocalContext.current
+    val date = Date(millis)
+    return if (DateUtils.isToday(millis)) DateFormat.getTimeFormat(context).format(date) else DateFormat.getMediumDateFormat(context).format(date)
+}
+
+/** "3 MB". */
+fun megabytes(bytes: Long): String = if (bytes < 950_000) "${(bytes + 500) / 1000} kB" else "${(bytes + 500_000) / 1_000_000} MB"

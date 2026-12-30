@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Uchi</string>
+
+    <!-- Home. The title says how things stand. -->
+    <plurals name="updates">
+        <item quantity="one">%d update</item>
+        <item quantity="other">%d updates</item>
+    </plurals>
+    <string name="title_current">Up to date</string>
+    <string name="title_looking">Checking</string>
+    <string name="checked">Checked %s</string>
+    <string name="trouble_offline">No connection</string>
+    <string name="trouble_limit">GitHub rate limit until %s</string>
+    <string name="trouble_token">GitHub rejected your token</string>
+    <string name="section_updates">Updates</string>
+    <string name="section_installed">Installed</string>
+    <string name="section_absent">Not installed</string>
+    <string name="section_unreleased">No releases</string>
+    <string name="update_all">Update all (%s)</string>
+    <string name="connect_row">Connect GitHub</string>
+    <string name="connect_row_note">For apps in private repositories</string>
+
+    <!-- Actions. -->
+    <string name="update">Update</string>
+    <string name="install">Install</string>
+    <string name="with_size">%1$s (%2$s)</string>
+    <string name="open">Open</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="confirm">Confirm</string>
+    <string name="retry">Retry</string>
+    <string name="refresh">Check now</string>
+    <string name="cancel">Cancel</string>
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="settings">Settings</string>
+    <string name="app_info">App info</string>
+    <string name="on_github">Open on GitHub</string>
+
+    <!-- How an app stands. -->
+    <string name="from_to">%1$s → %2$s</string>
+    <string name="ahead">GitHub has %s</string>
+    <string name="other_key">%1$s is signed with a different key. Uninstall first to update. This deletes the app\'s data.</string>
+    <string name="other_key_short">%s needs a reinstall</string>
+    <string name="stable">Stable</string>
+    <string name="early">Early</string>
+
+    <!-- What went wrong with an install. -->
+    <string name="why_offline">Connection lost</string>
+    <string name="why_space">Not enough space</string>
+    <string name="why_key">Signed with a different key</string>
+    <string name="why_damaged">Corrupt download</string>
+    <string name="why_refused">Android blocked it</string>
+    <string name="why_other">Android couldn\'t install it</string>
+
+    <!-- Settings. -->
+    <string name="github">GitHub</string>
+    <string name="signed_in">Signed in as %s</string>
+    <string name="public_only">Public apps only</string>
+    <string name="connect">Connect</string>
+    <string name="sign_out">Sign out</string>
+    <string name="daily">Daily check</string>
+    <string name="intro_again">Introduction</string>
+    <string name="version">Version</string>
+
+    <!-- Notifications. -->
+    <string name="channel_updates">Updates</string>
+    <string name="channel_installs">Installs</string>
+    <string name="notify_confirm">Confirm %s install</string>
+
+    <!-- Introduction. -->
+    <string name="intro_welcome">Your own apps, up to date</string>
+    <string name="intro_github">Add your private apps</string>
+    <string name="intro_github_1">Under Repository access, choose All repositories</string>
+    <string name="intro_github_2">Tap Generate token and copy it</string>
+    <string name="intro_github_3">Come back and paste it</string>
+    <string name="intro_github_cost">Read-only token, sent only to GitHub.</string>
+    <string name="intro_github_open">Open GitHub</string>
+    <string name="intro_github_paste">Paste token</string>
+    <string name="intro_github_done">Signed in as %s</string>
+    <string name="intro_github_empty">No token on clipboard</string>
+    <string name="intro_github_bad">GitHub rejected this token</string>
+    <string name="intro_install">Let Uchi install updates</string>
+    <string name="intro_install_note">Turn on Allow from this source. Android only asks the first time for each app.</string>
+    <string name="intro_notify">Hear about new versions</string>
+    <string name="intro_notify_note">Checks once a day. Only notifies you when something is new.</string>
+    <string name="allow">Allow</string>
+    <string name="allowed">Allowed</string>
+    <string name="open_settings">Open settings</string>
+    <string name="next">Next</string>
+    <string name="skip">Skip</string>
+    <string name="not_now">Not now</string>
+    <string name="done">Done</string>
+</resources>

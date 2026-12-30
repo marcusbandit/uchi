@@ -1,0 +1,95 @@
+package com.marcusrosado.uchi.data
+
+/** An app on this phone. */
+data class Installed(
+    val pkg: String,
+    val name: String,
+    val code: Long,
+    val version: String,
+    val signers: Set<String>,
+    val updated: Long,
+    val opens: Boolean,
+)
+
+enum class Standing {
+    Update,
+    Current,
+
+    /** The phone has a newer one than GitHub. Android never goes back by itself. */
+    Ahead,
+
+    /** There is a newer one, signed with another key. Android only takes it after an uninstall. */
+    OtherKey,
+
+    /** One of the family, without a release to compare with. */
+    Unreleased,
+    Absent,
+}
+
+/** An app as the list shows it. [offer] is the build GitHub has for it. */
+data class Entry(
+    val pkg: String,
+    val name: String,
+    val standing: Standing,
+    val installed: Installed? = null,
+    val shelf: Shelf? = null,
+    val offer: Build? = null,
+    /** Follows early builds. Null where there are none. */
+    val early: Boolean? = null,
+) {
+    /** The releases that are newer than what is installed, or all of them. */
+    val news: List<Note>
+        get() {
+            val notes = shelf?.notes?.filter { early == true || !it.early || shelf.builds.all(Build::early) } ?: return emptyList()
+            val have = installed?.version ?: return notes
+            val at = notes.indexOfFirst { tagSays(it.tag, have) }
+            return if (standing == Standing.Update && at > 0) notes.take(at) else notes
+        }
+}
+
+private fun tagSays(tag: String, version: String) = tag == version || tag.endsWith("v$version") || tag.endsWith("-$version")
+
+private val EarlyName = Regex("nightly|alpha|beta|canary|dev|-pr|-rc", RegexOption.IGNORE_CASE)
+
+/**
+ * Puts what GitHub has next to what the phone has. Apps signed with the same key as a released one
+ * are his too, so they are listed even without a release.
+ */
+fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, Boolean>, device: Device): List<Entry> {
+    val here = phone.associateBy { it.pkg }
+    val listed = shelves.mapNotNull { shelf ->
+        val installed = here[shelf.pkg]
+        val runs = shelf.builds.filter { device.runs(it.facts) }
+        if (runs.isEmpty() && installed == null) return@mapNotNull null
+        val hasEarly = runs.any { it.early }
+        val hasStable = runs.any { !it.early }
+        val early = channels[shelf.pkg] ?: (installed != null && follows(installed, runs))
+        // Without a stable build the early one is all there is.
+        val offer = runs.filter { early || !it.early || !hasStable }.maxByOrNull { it.facts.code }
+        Entry(
+            pkg = shelf.pkg,
+            name = installed?.name ?: shelf.name,
+            standing = standing(installed, offer),
+            installed = installed,
+            shelf = shelf,
+            offer = offer,
+            early = early.takeIf { hasEarly && hasStable },
+        )
+    }
+    val keys = shelves.flatMap { s -> s.builds.flatMap { it.facts.signers } + here[s.pkg]?.signers.orEmpty() }.toSet()
+    val family = phone.filter { app -> shelves.none { it.pkg == app.pkg } && app.signers.any(keys::contains) }
+        .map { Entry(it.pkg, it.name, Standing.Unreleased, it) }
+    return (listed + family).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+}
+
+private fun follows(installed: Installed, builds: List<Build>) =
+    EarlyName.containsMatchIn(installed.version) || builds.any { it.early && it.facts.code == installed.code && it.facts.version == installed.version }
+
+private fun standing(installed: Installed?, offer: Build?): Standing = when {
+    installed == null -> Standing.Absent
+    offer == null -> Standing.Unreleased
+    offer.facts.code < installed.code -> Standing.Ahead
+    offer.facts.code == installed.code -> Standing.Current
+    offer.facts.signers.isNotEmpty() && offer.facts.signers != installed.signers -> Standing.OtherKey
+    else -> Standing.Update
+}

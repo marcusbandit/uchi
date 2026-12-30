@@ -1,0 +1,98 @@
+package com.marcusrosado.uchi
+
+import com.marcusrosado.uchi.data.Asset
+import com.marcusrosado.uchi.data.Build
+import com.marcusrosado.uchi.data.Device
+import com.marcusrosado.uchi.data.Facts
+import com.marcusrosado.uchi.data.Installed
+import com.marcusrosado.uchi.data.Release
+import com.marcusrosado.uchi.data.Repo
+import com.marcusrosado.uchi.data.Shelf
+import com.marcusrosado.uchi.data.Standing
+import com.marcusrosado.uchi.data.entries
+import com.marcusrosado.uchi.data.pick
+import com.marcusrosado.uchi.data.shelves
+import com.marcusrosado.uchi.data.stem
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CatalogTest {
+    private val fold = Device(37, listOf("arm64-v8a"), setOf("android.hardware.touchscreen"))
+
+    private fun asset(name: String, id: Long = name.hashCode().toLong()) = Asset(id, name, 1, null, "api/$name", "open/$name")
+    private fun release(tag: String, day: Int, vararg files: String, early: Boolean = false, draft: Boolean = false) =
+        Release(tag, draft, early, "2026-01-%02dT00:00:00Z".format(day), "", "", files.map { asset(it) })
+    private fun build(code: Long, early: Boolean = false, key: String = "a", needs: Set<String> = emptySet()) =
+        Build("v$code", early, code, asset("$code.apk"), Facts("app", code, "$code", needs = needs, signers = setOf(key)))
+    private fun shelf(vararg builds: Build, pkg: String = "app") = Shelf(pkg, "me/app", "App", false, builds.toList(), emptyList())
+    private fun installed(code: Long, key: String = "a", pkg: String = "app", version: String = "$code") =
+        Installed(pkg, pkg, code, version, setOf(key), 0, true)
+
+    @Test fun `file names keep the same stem over releases`() {
+        assertEquals("itadaki", stem("itadaki-arm64-v8a-v0.21.3-bandit.9.apk"))
+        assertEquals("itadaki", stem("itadaki-v0.21.3-bandit.9.apk"))
+        assertEquals("anibeam", stem("AniBeam-2.4.0.apk"))
+        assertEquals("anibeam", stem("Anibeam-2.7.0-nightly.20261228.454.apk"))
+        assertEquals("skema", stem("skema-3d192ec-0.8.0.apk"))
+        assertEquals("sketchbook", stem("sketchbook-0.6.0-arm64.apk"))
+        assertEquals("diablo-next", stem("diablo-next-0.87.0.apk"))
+        assertEquals("app-release", stem("app-release.apk"))
+        assertEquals("stamp", stem("stamp.apk"))
+        assertEquals("facade", stem("facade-1.0.0.apk"))
+    }
+
+    @Test fun `the phone gets its own processor's build`() {
+        val all = listOf("a-arm64-v8a-v1.0.apk", "a-armeabi-v7a-v1.0.apk", "a-v1.0.apk", "a-x86-v1.0.apk", "a-x86_64-v1.0.apk").map { asset(it) }
+        assertEquals("a-arm64-v8a-v1.0.apk", pick(all, listOf("arm64-v8a"))?.name)
+        assertEquals("a-x86_64-v1.0.apk", pick(all, listOf("x86_64", "arm64-v8a"))?.name)
+        assertEquals("a-v1.0.apk", pick(all, listOf("riscv64"))?.name)
+        assertNull(pick(listOf(asset("a-x86-1.0.apk")), listOf("arm64-v8a")))
+    }
+
+    @Test fun `a repository gives one shelf per app and skips drafts`() = runBlocking {
+        val releases = listOf(
+            release("v3", 9, "app-3.0.apk", draft = true),
+            release("desktop-v9", 8, "App.AppImage"),
+            release("v2-nightly", 7, "app-2.1.0-nightly.1.apk", early = true),
+            release("v2", 6, "app-2.0.apk", "tool-1.0.apk"),
+            release("v1", 5, "app-1.0.apk"),
+        )
+        val peeked = mutableListOf<String>()
+        val out = shelves(Repo("app", "me/app"), releases, fold) {
+            peeked += it.name
+            Facts(stem(it.name), 1, "1")
+        }
+        assertEquals(setOf("app", "tool"), out.map { it.pkg }.toSet())
+        assertEquals(listOf("v2-nightly", "v2", "v1"), out.first { it.pkg == "app" }.notes.map { it.tag })
+        assertEquals(setOf("app-2.1.0-nightly.1.apk", "app-2.0.apk", "tool-1.0.apk"), peeked.toSet())
+    }
+
+    @Test fun `the version code decides, not the name`() {
+        fun standing(have: Installed?, vararg b: Build) = entries(listOf(shelf(*b)), listOfNotNull(have), emptyMap(), fold).single().standing
+        assertEquals(Standing.Update, standing(installed(1), build(2)))
+        assertEquals(Standing.Current, standing(installed(2), build(2)))
+        assertEquals(Standing.Ahead, standing(installed(3), build(2)))
+        assertEquals(Standing.OtherKey, standing(installed(1, key = "b"), build(2)))
+        assertEquals(Standing.Current, standing(installed(2, key = "b"), build(2)))
+        assertEquals(Standing.Absent, standing(null, build(2)))
+    }
+
+    @Test fun `early builds are for those who run one or ask for them`() {
+        val shelf = shelf(build(2), build(3, early = true))
+        fun code(have: Installed, channels: Map<String, Boolean> = emptyMap()) =
+            entries(listOf(shelf), listOf(have), channels, fold).single().offer?.facts?.code
+        assertEquals(2L, code(installed(1)))
+        assertEquals(3L, code(installed(1, version = "1.0-nightly.4")))
+        assertEquals(3L, code(installed(1), mapOf("app" to true)))
+        assertEquals(2L, code(installed(1, version = "1.0-nightly.4"), mapOf("app" to false)))
+    }
+
+    @Test fun `apps for other machines are left out, and the family is recognised by its key`() {
+        val tv = shelf(build(1, needs = setOf("android.software.leanback")), pkg = "tv")
+        val phone = listOf(installed(1), installed(1, pkg = "sibling"), installed(1, key = "z", pkg = "stranger"))
+        val out = entries(listOf(shelf(build(1)), tv), phone, emptyMap(), fold)
+        assertEquals(mapOf("app" to Standing.Current, "sibling" to Standing.Unreleased), out.associate { it.pkg to it.standing })
+    }
+}
