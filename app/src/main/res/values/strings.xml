@@ -20,7 +20,6 @@
     <string name="versions_more">Show all versions</string>
     <string name="table_free">%s, no app yet</string>
     <string name="update_all">Update all, %s</string>
-    <string name="connect_row">Connect GitHub</string>
 
     <!-- Actions. -->
     <string name="update">Update</string>
@@ -74,8 +73,8 @@
     <string name="notify_self">Uchi updated to %s</string>
 
     <!-- Introduction. -->
-    <string name="intro_welcome">Home for what you make</string>
-    <string name="intro_github">Bring private apps from GitHub</string>
+    <string name="intro_welcome">Home for Marcus\'s apps</string>
+    <string name="intro_github">Bring marcusbandit\'s private apps from GitHub</string>
     <string name="intro_github_1">Under Repository access, choose All repositories</string>
     <string name="intro_github_2">Tap Generate token and copy it</string>
     <string name="intro_github_3">Come back and paste it</string>
@@ -85,6 +84,7 @@
     <string name="intro_github_done">Signed in as %s</string>
     <string name="intro_github_empty">No token on clipboard</string>
     <string name="intro_github_bad">GitHub rejected this token</string>
+    <string name="intro_github_other">This token doesn\'t belong to marcusbandit</string>
     <string name="intro_install">Let Uchi do the installing</string>
     <string name="intro_install_note">Turn on Allow from this source. Android only asks the first time for each app.</string>
     <string name="intro_notify">A daily ping for updates</string>

@@ -28,8 +28,9 @@ apart from the rest, so a version that trips over another repository can still b
 
 Apps signed with the same key as a released one are listed too, even without a release.
 
-Public repositories need no account. Private ones need a fine-grained token with read access to
-contents, which the introduction walks through. It is kept encrypted with a key from the Android keystore.
+Anyone can install it, and it always shows my apps. Public ones need no account. My private ones have
+a lock on their icon and need my own fine-grained token with read access to contents, which Settings
+asks for. A token from any other account is refused. It is kept encrypted with a key from the Android keystore.
 
 ## Releasing an app so Uchi finds it
 
