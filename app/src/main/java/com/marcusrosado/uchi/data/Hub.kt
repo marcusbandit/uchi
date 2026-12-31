@@ -142,16 +142,9 @@ class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope)
             var trouble: Throwable? = null
             try {
                 lookAtSelf()
-                val old = catalog.value ?: Catalog()
-                val look = try {
-                    look(github(), old, token != null, phone.device)
-                } catch (_: OtherAccount) {
-                    // Up to 0.1.4 any account could sign in.
-                    forget()
-                    look(github(), old, false, phone.device)
-                }
+                val look = look(github(), catalog.value ?: Catalog(), token != null, phone.device)
                 installed.value = phone.installed()
-                // Uchi's own repository stays, also when a token does not cover it.
+                // Uchi's own repository stays, also for an account that does not have it.
                 val self = catalog.value?.memos.orEmpty().filterKeys { it == BuildConfig.REPO }
                 val now = look.catalog.copy(memos = self + look.catalog.memos)
                 catalog.value = now
@@ -179,14 +172,12 @@ class Hub(context: Context, val phone: Phone, private val scope: CoroutineScope)
     }
 
     fun signOut() = scope.launch {
-        turn.withLock { forget() }
+        turn.withLock {
+            vault.write(null)
+            token = null
+            _signedIn.value = false
+        }
         look()
-    }
-
-    private fun forget() {
-        vault.write(null)
-        token = null
-        _signedIn.value = false
     }
 
     fun follow(pkg: String, early: Boolean) {
