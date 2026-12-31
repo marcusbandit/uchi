@@ -101,6 +101,8 @@ class CatalogTest {
         assertFalse(installed(39, version = "1.0-b.9").has(build("1.0-b.10")))
         assertTrue(installed(39, version = "1.0-b.10").has(build("1.0-b.10")))
         assertTrue(installed(40).has(build("1.0-b.10")))
+        // Some APKs keep their version in a resource, which is not read.
+        assertTrue(installed(39, version = "1.0-b.10").has(build("")))
     }
 
     @Test fun `early builds are for those who run one or ask for them`() {

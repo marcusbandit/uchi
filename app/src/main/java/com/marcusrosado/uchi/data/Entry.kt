@@ -11,8 +11,8 @@ data class Installed(
     val opens: Boolean,
 )
 
-/** Whether [build] is in, or something newer. Two releases can share a code. */
-fun Installed.has(build: Build) = code > build.facts.code || code == build.facts.code && version == build.facts.version
+/** Whether [build] is in, or something newer. Two releases can share a code, and not every APK says its version in plain text. */
+fun Installed.has(build: Build) = code > build.facts.code || code == build.facts.code && (build.facts.version.isEmpty() || version == build.facts.version)
 
 enum class Standing {
     Update,
@@ -108,7 +108,7 @@ private fun follows(installed: Installed, builds: List<Build>) =
 
 /** Not every release raises its version code. Then the phone has the older one when its version is from an earlier release. */
 private fun Build.replaces(installed: Installed, notes: List<Note>) =
-    facts.code == installed.code && facts.version != installed.version && notes.indexOfFirst { tagSays(it.tag, installed.version) } > notes.indexOfFirst { it.tag == tag }
+    facts.code == installed.code && !installed.has(this) && notes.indexOfFirst { tagSays(it.tag, installed.version) } > notes.indexOfFirst { it.tag == tag }
 
 private fun standing(installed: Installed?, offer: Build?, notes: List<Note>): Standing = when {
     installed == null -> Standing.Absent
