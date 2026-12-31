@@ -95,14 +95,12 @@ fun HomeList(
     home: Home,
     steps: Map<String, Step>,
     acts: Acts,
-    signedIn: Boolean,
     selected: String?,
     /** Nothing lies over the list. */
     front: Boolean,
     onPick: (Entry, Rect?) -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
-    onConnect: () -> Unit,
 ) {
     val sky = rememberSky()
     val page = MaterialTheme.colorScheme.page
@@ -174,16 +172,6 @@ fun HomeList(
                 items(installed, { it.pkg }, contentType = { "tile" }) { OtherTile(it, steps[it.pkg], it.pkg == selected, onPick, Modifier.animateItem()) }
                 if (absent.isNotEmpty()) wide("absent") { Heading(R.string.section_absent, Modifier.animateItem()) }
                 items(absent, { it.pkg }, contentType = { "tile" }) { OtherTile(it, steps[it.pkg], it.pkg == selected, onPick, Modifier.animateItem()) }
-                if (home.ready && !signedIn) wide("connect") {
-                    Button(
-                        onConnect, ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight), Modifier.animateItem().padding(top = 28.dp).fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight),
-                        colors = ButtonDefaults.filledTonalButtonColors(),
-                    ) {
-                        Sym(R.drawable.sym_lock)
-                        Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.connect_row), style = MaterialTheme.typography.titleMediumEmphasized)
-                    }
-                }
             }
         }
         val inTable by remember { derivedStateOf { scroll.layoutInfo.visibleItemsInfo.any { it.key == "table" } } }

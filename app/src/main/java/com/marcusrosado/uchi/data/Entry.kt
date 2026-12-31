@@ -36,9 +36,12 @@ data class Entry(
     val offer: Build? = null,
     /** Follows early builds. Null where there are none. */
     val early: Boolean? = null,
-    /** Its place in the kana table, in Latin letters. The others have none. */
+    /** Its place in the kana table, in Latin letters. That is for public apps, and the others have none. */
     val kana: String? = null,
 ) {
+    /** Its repository is private. Without a release nobody knows. */
+    val private get() = shelf?.private == true
+
     /** The releases that are newer than what is installed, or all of them. */
     val news: List<Note>
         get() {
@@ -88,7 +91,7 @@ fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, 
             shelf = shelf,
             offer = offer,
             early = early.takeIf { hasEarly && hasStable },
-            kana = shelf.kana,
+            kana = shelf.kana.takeUnless { shelf.private },
         )
     }
     val keys = shelves.flatMap { s -> s.builds.flatMap { it.facts.signers } + here[s.pkg]?.signers.orEmpty() }.toSet()

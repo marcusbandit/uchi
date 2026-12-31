@@ -101,13 +101,12 @@ private fun Rooms(app: UchiApp) {
         onClose = { open = false },
         list = {
             HomeList(
-                home, steps, acts, signedIn,
+                home, steps, acts,
                 selected = if (plan.two) key else null,
                 front = plan.two || !open,
                 onPick = { entry, from -> picked = entry.pkg; origin = from; open = true },
                 onRefresh = { app.hub.refresh() },
                 onSettings = { picked = Settings; origin = null; open = true },
-                onConnect = { introduced = GitHubPage },
             )
         },
         detail = {

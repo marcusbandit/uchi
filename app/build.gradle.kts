@@ -14,9 +14,9 @@ android {
         applicationId = "com.marcusrosado.uchi"
         minSdk = 33
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.1.4"
-        // Whose public releases are looked at until a token says who is signed in.
+        versionCode = 6
+        versionName = "0.1.5"
+        // Whose apps are listed. A token only adds this account's private ones.
         buildConfigField("String", "OWNER", "\"marcusbandit\"")
         buildConfigField("String", "REPO", "\"marcusbandit/uchi\"")
     }

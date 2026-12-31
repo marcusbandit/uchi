@@ -57,14 +57,18 @@ data class Release(
 private data class User(val login: String)
 
 /** GitHub said no to the token. */
-class BadToken : IOException("GitHub refused the token")
+open class BadToken(message: String = "GitHub refused the token") : IOException(message)
+
+/** The token works, for somebody else's account. Uchi only has the owner's apps. */
+class OtherAccount : BadToken("The token belongs to another account")
 
 /** Too many questions for now. It answers again at [until]. */
 class RateLimited(val until: Instant) : IOException("GitHub rate limit")
 
 /** The few questions Uchi has for GitHub. Without a [token] it sees what everyone sees. */
-class GitHub(private val token: String?, private val owner: String) {
-    suspend fun login(): String = ask("user") { json.decodeFromString<User>(it).login }
+class GitHub(private val token: String?, private val owner: String, private val api: String = "https://api.github.com") {
+    /** Whose token it is, which can only be the owner. */
+    suspend fun login(): String = ask("user") { json.decodeFromString<User>(it).login }.also { if (!it.equals(owner, ignoreCase = true)) throw OtherAccount() }
 
     /** Every repository of the owner, the private ones too when the token may see them. */
     suspend fun repos(): List<Repo> = buildList {
@@ -118,7 +122,7 @@ class GitHub(private val token: String?, private val owner: String) {
     }
 
     private suspend fun <T> ask(path: String, read: (String) -> T): T {
-        val request = Request.Builder().url("https://api.github.com/$path")
+        val request = Request.Builder().url("$api/$path")
             // "full" adds the release notes as HTML.
             .header("Accept", "application/vnd.github.full+json")
             .header("X-GitHub-Api-Version", "2022-11-28")

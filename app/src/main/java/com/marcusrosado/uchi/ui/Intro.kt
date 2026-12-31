@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marcusrosado.uchi.BuildConfig
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.UchiApp
 import com.marcusrosado.uchi.allowInstalls
@@ -94,6 +95,7 @@ import com.marcusrosado.uchi.browse
 import com.marcusrosado.uchi.data.BadToken
 import com.marcusrosado.uchi.data.Entry
 import com.marcusrosado.uchi.data.Home
+import com.marcusrosado.uchi.data.OtherAccount
 import com.marcusrosado.uchi.data.Standing
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -107,19 +109,24 @@ private const val NotifyPage = 3
 /** Everything the token form can be filled in with from a link. Which repositories it covers is not among it. */
 private const val TokenForm = "https://github.com/settings/personal-access-tokens/new?name=Uchi&description=Reads+releases+for+Uchi&contents=read&expires_in=none"
 
-/** His own apps first, then the three things Uchi needs a yes for. Each can be left for later. */
+/**
+ * The apps first, then what Uchi needs a yes for. Each can be left for later. Connecting GitHub only
+ * brings the owner's private apps, so nobody else is asked: it has a page of its own, from the settings.
+ */
 @Composable
 fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
     val leave = LocalBack.current ?: {}
     val done = { app.introduced = true; leave() }
-    val pages = rememberPagerState(start) { 4 }
+    val order = remember(start) { if (start == GitHubPage) listOf(GitHubPage) else listOf(Welcome, InstallPage, NotifyPage) }
+    val pages = rememberPagerState { order.size }
     val scope = rememberCoroutineScope()
     val go: (Int) -> Unit = { scope.launch { pages.animateScrollToPage(it) } }
-    val page by remember { derivedStateOf { pages.targetPage } }
+    val at by remember { derivedStateOf { pages.targetPage } }
+    val page = order[at]
 
     // A step back while there is one. On the page it was opened at, back is the overlay's or Android's.
-    PredictiveBackHandler(page > start) { events ->
-        val from = page
+    PredictiveBackHandler(at > 0) { events ->
+        val from = at
         try {
             events.collect { pages.scrollToPage(from, -0.2f * it.progress) }
             go(from - 1)
@@ -152,6 +159,8 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
                 wrong = null
                 try {
                     app.hub.signIn(clip)
+                } catch (_: OtherAccount) {
+                    wrong = R.string.intro_github_other
                 } catch (_: BadToken) {
                     wrong = R.string.intro_github_bad
                 } catch (_: IOException) {
@@ -175,7 +184,8 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
     IntroLayout(
         seam = seam,
         show = {
-            HorizontalPager(pages, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { p ->
+            HorizontalPager(pages, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { i ->
+                val p = order[i]
                 Box(Modifier.fillMaxSize().windowInsetsPadding(PictureInsets).padding(24.dp).clipToBounds(), Alignment.Center) {
                     when {
                         // Nothing found: still looking, or no way to look.
@@ -200,6 +210,7 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
                                     InstallPage -> R.string.intro_install
                                     else -> R.string.intro_notify
                                 },
+                                BuildConfig.OWNER,
                             ),
                             style = LoudType.copy(fontSize = 38.sp, lineHeight = 42.sp),
                         )
@@ -221,9 +232,8 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
                     NotifyPage -> !notified
                     else -> false
                 }
-                // Opened for one thing, it ends with that thing.
-                val last = page == NotifyPage || (!first && start != Welcome)
-                val on = { if (last) done() else go(page + 1) }
+                val last = at == order.lastIndex
+                val on = { if (last) done() else go(at + 1) }
                 AnimatedVisibility(asking, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
                     OutlinedButton(on, ButtonDefaults.shapesFor(height), Modifier.padding(end = 8.dp).heightIn(min = height)) { Text(stringResource(R.string.not_now)) }
                 }
@@ -256,7 +266,7 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
         },
         out = {
             if (!first) FilledTonalIconButton(done, IconButtonDefaults.shapes(), Modifier.padding(12.dp)) { Sym(R.drawable.sym_close, description = stringResource(R.string.close)) }
-            else if (page < NotifyPage) Surface(Modifier.padding(12.dp), RoundedCornerShape(50), MaterialTheme.colorScheme.surfaceContainerHighest) {
+            else if (at < order.lastIndex) Surface(Modifier.padding(12.dp), RoundedCornerShape(50), MaterialTheme.colorScheme.surfaceContainerHighest) {
                 TextButton(done, ButtonDefaults.shapes()) { Text(stringResource(R.string.skip)) }
             }
         },
@@ -286,7 +296,7 @@ private fun TokenWords(home: Home, signedIn: Boolean, checking: Boolean, wrong: 
     }
     when {
         checking -> LoadingIndicator(Modifier.size(32.dp))
-        wrong != null -> Text(stringResource(wrong), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+        wrong != null -> Text(stringResource(wrong, BuildConfig.OWNER), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
         else -> Words(R.string.intro_github_cost)
     }
 }
