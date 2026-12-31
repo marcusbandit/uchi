@@ -8,11 +8,13 @@ import com.marcusrosado.uchi.data.Entry
 import com.marcusrosado.uchi.data.Facts
 import com.marcusrosado.uchi.data.Installed
 import com.marcusrosado.uchi.data.Memo
+import com.marcusrosado.uchi.data.Note
 import com.marcusrosado.uchi.data.Release
 import com.marcusrosado.uchi.data.Repo
 import com.marcusrosado.uchi.data.Shelf
 import com.marcusrosado.uchi.data.Standing
 import com.marcusrosado.uchi.data.entries
+import com.marcusrosado.uchi.data.has
 import com.marcusrosado.uchi.data.pick
 import com.marcusrosado.uchi.data.shelves
 import com.marcusrosado.uchi.data.stem
@@ -84,6 +86,23 @@ class CatalogTest {
         assertEquals(Standing.OtherKey, standing(installed(1, key = "b"), build(2)))
         assertEquals(Standing.Current, standing(installed(2, key = "b"), build(2)))
         assertEquals(Standing.Absent, standing(null, build(2)))
+    }
+
+    @Test fun `a release that kept its version code is still an update`() {
+        fun note(tag: String) = Note(tag, false, 0, "", "")
+        fun build(version: String) = build(39).let { it.copy(tag = "v$version", facts = it.facts.copy(version = version)) }
+        val shelf = shelf(build("1.0-b.10")).copy(notes = listOf(note("v1.0-b.10"), note("v1.0-b.9")))
+        fun entry(version: String) = entries(listOf(shelf), listOf(installed(39, version = version)), emptyMap(), fold).single()
+        assertEquals(Standing.Update, entry("1.0-b.9").standing)
+        assertEquals(listOf("v1.0-b.10"), entry("1.0-b.9").news.map { it.tag })
+        assertEquals(Standing.Current, entry("1.0-b.10").standing)
+        // A build of his own is not older for having another name.
+        assertEquals(Standing.Current, entry("1.0-mine").standing)
+        assertFalse(installed(39, version = "1.0-b.9").has(build("1.0-b.10")))
+        assertTrue(installed(39, version = "1.0-b.10").has(build("1.0-b.10")))
+        assertTrue(installed(40).has(build("1.0-b.10")))
+        // Some APKs keep their version in a resource, which is not read.
+        assertTrue(installed(39, version = "1.0-b.10").has(build("")))
     }
 
     @Test fun `early builds are for those who run one or ask for them`() {

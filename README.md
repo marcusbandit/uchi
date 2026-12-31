@@ -18,7 +18,7 @@ There is no list of apps to maintain. A repository whose releases carry an `.apk
   A repository without apps is only asked again after a push.
 - **Reading.** `Peek.kt` reads the package name, version code, hardware needs and signing key out of an
   APK on GitHub through range requests. That takes about 130 KB, whatever the APK weighs.
-- **Comparing.** `Entry.kt` compares version codes, never names. It also knows when Android would
+- **Comparing.** `Entry.kt` compares version codes. Where two releases share one, the later release counts. It also knows when Android would
   refuse an update, because the phone's copy is newer or signed with another key.
 - **Installing.** `Installs.kt` streams the APK into Android's package installer and checks it against
   GitHub's SHA-256. Android asks before the first update of an app by Uchi and not after that.

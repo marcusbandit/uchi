@@ -11,6 +11,9 @@ data class Installed(
     val opens: Boolean,
 )
 
+/** Whether [build] is in, or something newer. Two releases can share a code, and not every APK says its version in plain text. */
+fun Installed.has(build: Build) = code > build.facts.code || code == build.facts.code && (build.facts.version.isEmpty() || version == build.facts.version)
+
 enum class Standing {
     Update,
     Current,
@@ -82,11 +85,11 @@ fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, 
         val hasStable = runs.any { !it.early }
         val early = channels[shelf.pkg] ?: (installed != null && follows(installed, runs))
         // Without a stable build the early one is all there is.
-        val offer = runs.filter { early || !it.early || !hasStable }.maxByOrNull { it.facts.code }
+        val offer = runs.filter { early || !it.early || !hasStable }.maxWithOrNull(compareBy({ it.facts.code }, { it.at }))
         Entry(
             pkg = shelf.pkg,
             name = installed?.name ?: shelf.name,
-            standing = standing(installed, offer),
+            standing = standing(installed, offer, shelf.notes),
             installed = installed,
             shelf = shelf,
             offer = offer,
@@ -103,11 +106,15 @@ fun entries(shelves: List<Shelf>, phone: List<Installed>, channels: Map<String, 
 private fun follows(installed: Installed, builds: List<Build>) =
     EarlyName.containsMatchIn(installed.version) || builds.any { it.early && it.facts.code == installed.code && it.facts.version == installed.version }
 
-private fun standing(installed: Installed?, offer: Build?): Standing = when {
+/** Not every release raises its version code. Then the phone has the older one when its version is from an earlier release. */
+private fun Build.replaces(installed: Installed, notes: List<Note>) =
+    facts.code == installed.code && !installed.has(this) && notes.indexOfFirst { tagSays(it.tag, installed.version) } > notes.indexOfFirst { it.tag == tag }
+
+private fun standing(installed: Installed?, offer: Build?, notes: List<Note>): Standing = when {
     installed == null -> Standing.Absent
     offer == null -> Standing.Unreleased
     offer.facts.code < installed.code -> Standing.Ahead
-    offer.facts.code == installed.code -> Standing.Current
+    offer.facts.code == installed.code && !offer.replaces(installed, notes) -> Standing.Current
     offer.facts.signers.isNotEmpty() && offer.facts.signers != installed.signers -> Standing.OtherKey
     else -> Standing.Update
 }

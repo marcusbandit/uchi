@@ -197,7 +197,7 @@ class Installs(private val context: Context, private val hub: Hub, private val s
         val self = entry.pkg == context.packageName
         val file = downloads.withPermit { fetch(entry, build) }
         if (self) afterTheOthers()
-        fun Home.landed() = entries.any { it.pkg == entry.pkg && (it.installed?.code ?: 0) >= build.facts.code }
+        fun Home.landed() = entries.any { it.pkg == entry.pkg && it.installed != null && it.installed.has(build) }
         val ask = Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, context.packageName + ".files", file), APK)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {

@@ -67,7 +67,7 @@ class Alerts(private val context: Context) {
 
     /** Says it once per version. */
     fun tell(updates: List<Entry>) {
-        val now = updates.map { "${it.pkg}:${it.offer?.facts?.code}" }.toSet()
+        val now = updates.map { "${it.pkg}:${it.offer?.facts?.code}:${it.offer?.facts?.version}" }.toSet()
         val told = memory.getStringSet("told", emptySet()).orEmpty()
         memory.edit { putStringSet("told", now) }
         if (!on || (now - told).isEmpty()) return
