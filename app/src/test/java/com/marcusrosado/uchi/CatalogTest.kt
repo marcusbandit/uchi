@@ -103,6 +103,12 @@ class CatalogTest {
         assertEquals(mapOf("app" to Standing.Current, "sibling" to Standing.Unreleased), out.associate { it.pkg to it.standing })
     }
 
+    @Test fun `an app is private when its repository is`() {
+        fun private(shelf: Shelf) = entries(listOf(shelf), listOf(installed(1)), emptyMap(), fold).single().private
+        assertTrue(private(shelf(build(1)).copy(private = true)))
+        assertFalse(private(shelf(build(1))))
+    }
+
     @Test fun `an app under a new package name replaces the old one`() {
         fun one(pkg: String, at: Long, file: String, needs: Set<String> = emptySet()) = shelf(build(1, needs = needs).copy(at = at, asset = asset(file)), pkg = pkg)
         val old = one("old", 1, "app-2.0.apk")

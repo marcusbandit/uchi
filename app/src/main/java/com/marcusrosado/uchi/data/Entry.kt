@@ -39,6 +39,9 @@ data class Entry(
     /** Its place in the kana table, in Latin letters. The others have none. */
     val kana: String? = null,
 ) {
+    /** Its repository is private. Without a release nobody knows. */
+    val private get() = shelf?.private == true
+
     /** The releases that are newer than what is installed, or all of them. */
     val news: List<Note>
         get() {

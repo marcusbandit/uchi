@@ -43,6 +43,7 @@
     <string name="ahead">GitHub has %s</string>
     <string name="other_key">%1$s is signed with a different key. Uninstall first to update. This deletes the app\'s data.</string>
     <string name="other_key_short">%s needs a reinstall</string>
+    <string name="private_app">Private</string>
     <string name="stable">Stable</string>
     <string name="early">Early</string>
 
