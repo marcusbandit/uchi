@@ -39,7 +39,7 @@ Mark it as a pre-release to offer it as an early build. Separate files per proce
 the name says which one it is for, such as `arm64-v8a`.
 
 Give the repository the topic `kana-` and a syllable, such as `kana-e`, and the app gets that place in
-the kana table. Apps without one stand below it.
+the kana table. Apps without one stand below it, and so do private ones.
 
 ## Working on it
 

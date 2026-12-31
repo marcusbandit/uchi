@@ -150,6 +150,12 @@ class CatalogTest {
         assertFalse(Memo(pushed, listOf(shelf(build(1))), then + 90_000_000).holds(repo))
     }
 
+    @Test fun `the kana are for public apps`() {
+        fun kana(shelf: Shelf) = entries(listOf(shelf), emptyList(), emptyMap(), fold).single().kana
+        assertEquals("ka", kana(shelf(build(1)).copy(kana = "ka")))
+        assertNull(kana(shelf(build(1)).copy(kana = "ka", private = true)))
+    }
+
     @Test fun `each kana has room for one app, and only real ones count`() {
         fun one(pkg: String, kana: String?, have: Boolean = false) = Entry(pkg, pkg, Standing.Absent, if (have) installed(1, pkg = pkg) else null, kana = kana)
         val table = placed(listOf(one("a", "e"), one("b", "e", have = true), one("c", "si"), one("d", null)))

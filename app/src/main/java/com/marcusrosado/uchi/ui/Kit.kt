@@ -84,12 +84,12 @@ fun AppIcon(entry: Entry, size: Dp, modifier: Modifier = Modifier) = Box(modifie
     if (entry.private) Lock(size * 0.36f)
 }
 
-/** Says that an app is private, on the lower corner of its icon. A place that already says so in words of its own leaves out the [description]. */
+/** Says that an app is private, on the lower corner of its icon. */
 @Composable
-fun BoxScope.Lock(size: Dp, description: String? = stringResource(R.string.private_app)) {
+private fun BoxScope.Lock(size: Dp) {
     val c = MaterialTheme.colorScheme
     Box(Modifier.align(Alignment.BottomEnd).offset(size / 6, size / 6).size(size).background(c.surface, CircleShape), Alignment.Center) {
-        Sym(R.drawable.sym_lock_fill, Modifier.size(size * 0.68f), description, c.onSurface)
+        Sym(R.drawable.sym_lock_fill, Modifier.size(size * 0.68f), stringResource(R.string.private_app), c.onSurface)
     }
 }
 

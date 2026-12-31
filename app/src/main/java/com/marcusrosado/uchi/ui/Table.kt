@@ -177,28 +177,21 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
     }
     LaunchedEffect(looking) { if (!looking) hop.animateTo(0f) }
     val spot = remember { Spot() }
-    val spoken = when {
-        entry == null -> stringResource(R.string.table_free, kana.second)
-        entry.private -> entry.name + ", " + stringResource(R.string.private_app)
-        else -> entry.name
-    }
+    val free = stringResource(R.string.table_free, kana.second)
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(
-            Modifier
-                .onGloballyPositioned {
-                    val rect = it.boundsInWindow()
-                    spot.rect = rect
-                    // An update has a card of its own.
-                    if (entry != null && entry.standing != Standing.Update) Landings.places[entry.pkg] = rect
-                }
-                // The marks on the icon move with it.
-                .graphicsLayer {
-                    translationY = -hop.value * 7.dp.toPx()
-                    rotationZ = hop.value * if (place % 2 == 0) -4f else 4f
-                },
-        ) {
+        Box {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(1f)
+                    .onGloballyPositioned {
+                        val rect = it.boundsInWindow()
+                        spot.rect = rect
+                        // An update has a card of its own.
+                        if (entry != null && entry.standing != Standing.Update) Landings.places[entry.pkg] = rect
+                    }
+                    .graphicsLayer {
+                        translationY = -hop.value * 7.dp.toPx()
+                        rotationZ = hop.value * if (place % 2 == 0) -4f else 4f
+                    }
                     .clip(RoundedCornerShape(22.dp))
                     .clickable(remember { MutableInteractionSource() }, androidx.compose.material3.ripple(), onClickLabel = null) {
                         if (entry != null) {
@@ -210,7 +203,7 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
                                 hop.animateTo(0f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessMediumLow))
                             }
                         }
-                    }.semantics { contentDescription = spoken },
+                    }.semantics { contentDescription = entry?.name ?: free },
                 Alignment.Center,
             ) {
                 when {
@@ -224,7 +217,6 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
                 if (selected) Box(Modifier.fillMaxSize().border(3.dp, c.onSurface, RoundedCornerShape(22.dp)))
                 if (entry != null && step?.busy == true) Box(Modifier.fillMaxSize().background(c.surface.copy(alpha = 0.7f)))
             }
-            if (entry?.private == true) Lock(24.dp, null)
             if (entry != null) Mark(entry, step, 52.dp)
         }
         Text(
