@@ -177,7 +177,11 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
     }
     LaunchedEffect(looking) { if (!looking) hop.animateTo(0f) }
     val spot = remember { Spot() }
-    val free = stringResource(R.string.table_free, kana.second)
+    val spoken = when {
+        entry == null -> stringResource(R.string.table_free, kana.second)
+        entry.private -> entry.name + ", " + stringResource(R.string.private_app)
+        else -> entry.name
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(
             Modifier
@@ -206,7 +210,7 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
                                 hop.animateTo(0f, spring(Spring.DampingRatioHighBouncy, Spring.StiffnessMediumLow))
                             }
                         }
-                    }.semantics { contentDescription = entry?.name ?: free },
+                    }.semantics { contentDescription = spoken },
                 Alignment.Center,
             ) {
                 when {
@@ -220,7 +224,7 @@ private fun Cell(kana: Pair<String, String>, entry: Entry?, step: Step?, looking
                 if (selected) Box(Modifier.fillMaxSize().border(3.dp, c.onSurface, RoundedCornerShape(22.dp)))
                 if (entry != null && step?.busy == true) Box(Modifier.fillMaxSize().background(c.surface.copy(alpha = 0.7f)))
             }
-            if (entry?.private == true) Lock(24.dp)
+            if (entry?.private == true) Lock(24.dp, null)
             if (entry != null) Mark(entry, step, 52.dp)
         }
         Text(

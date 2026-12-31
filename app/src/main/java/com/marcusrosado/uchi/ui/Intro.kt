@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marcusrosado.uchi.BuildConfig
 import com.marcusrosado.uchi.R
 import com.marcusrosado.uchi.UchiApp
 import com.marcusrosado.uchi.allowInstalls
@@ -209,6 +210,7 @@ fun Intro(app: UchiApp, home: Home, seam: Seam?, start: Int, first: Boolean) {
                                     InstallPage -> R.string.intro_install
                                     else -> R.string.intro_notify
                                 },
+                                BuildConfig.OWNER,
                             ),
                             style = LoudType.copy(fontSize = 38.sp, lineHeight = 42.sp),
                         )
@@ -294,7 +296,7 @@ private fun TokenWords(home: Home, signedIn: Boolean, checking: Boolean, wrong: 
     }
     when {
         checking -> LoadingIndicator(Modifier.size(32.dp))
-        wrong != null -> Text(stringResource(wrong), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+        wrong != null -> Text(stringResource(wrong, BuildConfig.OWNER), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
         else -> Words(R.string.intro_github_cost)
     }
 }

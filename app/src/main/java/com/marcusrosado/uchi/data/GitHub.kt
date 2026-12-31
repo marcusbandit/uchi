@@ -66,7 +66,7 @@ class OtherAccount : BadToken("The token belongs to another account")
 class RateLimited(val until: Instant) : IOException("GitHub rate limit")
 
 /** The few questions Uchi has for GitHub. Without a [token] it sees what everyone sees. */
-class GitHub(private val token: String?, private val owner: String) {
+class GitHub(private val token: String?, private val owner: String, private val api: String = "https://api.github.com") {
     /** Whose token it is, which can only be the owner. */
     suspend fun login(): String = ask("user") { json.decodeFromString<User>(it).login }.also { if (!it.equals(owner, ignoreCase = true)) throw OtherAccount() }
 
@@ -122,7 +122,7 @@ class GitHub(private val token: String?, private val owner: String) {
     }
 
     private suspend fun <T> ask(path: String, read: (String) -> T): T {
-        val request = Request.Builder().url("https://api.github.com/$path")
+        val request = Request.Builder().url("$api/$path")
             // "full" adds the release notes as HTML.
             .header("Accept", "application/vnd.github.full+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
